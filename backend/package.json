@@ -4,6 +4,7 @@
   "type": "module",
   "engines": { "node": ">=24.0.0" },
   "scripts": {
+    "doctor": "node scripts/doctor.mjs",
     "dev": "tsx watch src/main.ts",
     "start": "tsx src/main.ts",
     "typecheck": "tsc --noEmit",
