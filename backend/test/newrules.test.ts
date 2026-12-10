@@ -39,3 +39,10 @@ test("문자 속 홈페이지 주소만 있고 접속 요구가 없으면 U2 없
   const ext = ExtractionSchema.parse({ claimed_identity: {}, attendance: {}, channel_signals: {}, payee: {}, requests: [] });
   assert.deepEqual(evaluate(ext, text, [], await checkText(text, { network: false }), "sms").map((x) => x.id), []);
 });
+test("긴 대화: 키워드는 요구 문장 앞뒤에서만 본다(단톡방 통째 오탐)", () => {
+  const talk = "팀원A: 대출 수수료 선입금 시나리오랑 팀 미션 참여금, 코인 지갑 이야기도 평가셋에 넣자\n".repeat(80);
+  const settle = "총무: 정산 내용을 확인해주세요. 1인당 55,000원 입금 부탁드려요";
+  const text = talk + "\n".repeat(5) + "잡담 ".repeat(200) + "\n" + settle;
+  const ext = ExtractionSchema.parse({ claimed_identity: {}, attendance: {}, channel_signals: {}, payee: {}, requests: [{ action: "fund_transfer", detail: "정산 입금", source_span: "1인당 55,000원 입금 부탁드려요" }] });
+  assert.deepEqual(evaluate(ext, text, [], null, "kakao").map((x) => x.id), []);
+});

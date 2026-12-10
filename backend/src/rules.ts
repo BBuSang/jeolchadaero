@@ -194,8 +194,26 @@ export function urlRules(report: UrlReport | null | undefined, context = true): 
 }
 
 // ── 공개 함수 (CLAUDE_1 3장 시그니처) ──────────────────────────────────────
+// [12/10 단톡방 통째 오탐] 긴 대화에서 키워드 조건(대출·미션·수수료·코인…)을 대화 전체에서 찾으면
+// 사기 이야기를 나눈 다른 부분에 걸린다(1,350줄 → R10·R11·R12·A6·A8). 길면 요구 문장 앞뒤만 본다.
+export const LONG_TEXT = 3000;
+const WINDOW = 400;
+export function scopeText(ext: Extraction, text: string): string {
+  if (text.length <= LONG_TEXT) return text;
+  const parts: string[] = [];
+  for (const q of ext.requests) {
+    const span = (q.source_span ?? "").trim();
+    if (!span) continue;
+    let at = text.indexOf(span);
+    if (at < 0) at = text.indexOf(span.slice(0, 20));
+    parts.push(at < 0 ? span : text.slice(Math.max(0, at - WINDOW), Math.min(text.length, at + span.length + WINDOW)));
+  }
+  return parts.join("\n…\n");
+}
+
 export function evaluate(ext: Extraction, text: string, evidence: SearchResult[] = [], urlReport: UrlReport | null = null, channel: "sms" | "kakao" | "email" = "sms"): TriggeredRule[] {
-  const c: Ctx = { ext, text, lower: text.toLowerCase(), evidence };
+  const scoped = scopeText(ext, text);
+  const c: Ctx = { ext, text: scoped, lower: scoped.toLowerCase(), evidence };
   const triggered: TriggeredRule[] = [];
   for (const r of rules()) {
     if (r.id === "U1" || r.id === "U2") continue;
