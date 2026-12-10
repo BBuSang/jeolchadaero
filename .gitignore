@@ -6,3 +6,5 @@ backend/eval/results/
 frontend/dist/
 *.log
 .DS_Store
+backend/sessions*/
+backend/eval/compare/
