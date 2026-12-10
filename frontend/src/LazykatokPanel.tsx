@@ -14,8 +14,15 @@ const RANGES = [
   { days: 7, t: "최근 7일" },
   { days: 30, t: "최근 30일" },
 ];
-/** 기간 시작 시각(ISO) */
-const sinceOf = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+// 방 목록 필터(원래 있던 것): 이 기간 안에 대화한 방만 보여 준다
+const FILTERS = [
+  { days: 7, t: "최근 7일" },
+  { days: 30, t: "최근 30일" },
+  { days: 90, t: "최근 90일" },
+  { days: 0, t: "전체 기간" },
+];
+/** 기간 시작 시각(ISO). 0이면 전체 기간 */
+const sinceOf = (days: number) => (days ? new Date(Date.now() - days * 86_400_000) : new Date(0)).toISOString();
 
 const ERR: Record<string, string> = {
   lazykatok_download_failed: "lazykatok을 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.",
@@ -85,6 +92,7 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
   const [filter, setFilter] = useState("");
   const [kind, setKind] = useState<LkRoom["chat_type"]>("direct");
   const [msg, setMsg] = useState<string | null>(null);
+  const [days, setDays] = useState(7); // 방 목록 필터
   const [picked, setPicked] = useState<LkRoom | null>(null); // 기간을 고를 방
 
   const arm = health?.platform === "macos-arm64";
@@ -172,10 +180,10 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
     }
   };
 
-  // 고를 수 있는 가장 긴 기간(30일) 안에 메시지가 있는 방만 보여 준다(그 전이면 불러와도 0건이다)
-  const maxSince = sinceOf(RANGES[RANGES.length - 1].days);
+  // 필터 기간 안에 메시지가 있는 방만 보여 준다(마지막 메시지가 기간 전이면 불러와도 0건이다)
   const hasSince = (r: LkRoom, since: string) => r.last_at !== null && new Date(r.last_at).toISOString() >= since;
-  const inRange = rooms.filter((r) => hasSince(r, maxSince));
+  const inRange = rooms.filter((r) => !days || hasSince(r, sinceOf(days)));
+  const filterLabel = FILTERS.find((r) => r.days === days)?.t ?? "";
   const counts = { direct: inRange.filter((r) => r.chat_type === "direct").length, group: inRange.filter((r) => r.chat_type === "group").length };
   const q = filter.trim().toLowerCase();
   const shown = inRange.filter((r) => r.chat_type === kind && (!q || r.chat_name.toLowerCase().includes(q)));
@@ -258,7 +266,13 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
                 <span className="lk-sub">마지막 대화 {kakaoTime(picked.last_at)}</span>
               </span>
             </div>
-            <p>{step === "importing" ? "대화를 불러오는 중…" : "어느 기간의 대화를 불러올까요? 기간이 짧을수록 빨리 분석합니다."}</p>
+            <p>
+              {step === "importing"
+                ? "대화를 불러오는 중…"
+                : hasSince(picked, sinceOf(RANGES[RANGES.length - 1].days))
+                  ? "어느 기간의 대화를 불러올까요? 기간이 짧을수록 빨리 분석합니다."
+                  : "최근 30일 동안 대화가 없어 불러올 수 없습니다."}
+            </p>
             <div className="lk-range" role="group" aria-label="불러올 기간">
               {RANGES.map((r) => {
                 const empty = !hasSince(picked, sinceOf(r.days)); // 이 기간엔 메시지가 없다
@@ -307,6 +321,13 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
             </div>
             <div className="lk-search">
               <input className="lk-filter" placeholder="🔍 방 이름 검색" value={filter} autoFocus onChange={(e) => setFilter(e.target.value)} />
+              <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="기간">
+                {FILTERS.map((r) => (
+                  <option key={r.days} value={r.days}>
+                    {r.t}
+                  </option>
+                ))}
+              </select>
             </div>
             <ul className="lk-rooms">
               {shown.map((r) => (
@@ -333,13 +354,13 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
                 <li className="muted small lk-empty">
                   {q
                     ? `"${filter.trim()}"와 맞는 방이 없습니다`
-                    : `최근 30일 동안 대화한 ${kind === "group" ? "그룹 채팅방" : "1:1 채팅방"}이 없습니다`}
+                    : `${days ? `${filterLabel} 동안 대화한 ` : ""}${kind === "group" ? "그룹 채팅방" : "1:1 채팅방"}이 없습니다`}
                 </li>
               )}
             </ul>
             <div className="lk-foot">
               <span className="muted small">
-                최근 30일 동안 대화한 방만 보입니다. 방을 누르면 불러올 기간을 고릅니다.
+                {days ? `${filterLabel} 동안 대화한 방만 보입니다. ` : ""}방을 누르면 불러올 기간을 고릅니다.
               </span>
             </div>
           </>
