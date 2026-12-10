@@ -16,7 +16,8 @@
   ① 공식 절차 문서, ② 금감원·경찰청 공식 경보 문구, ③ 내 과거 기록과 대조하고, 그 근거 원문을 `[eN]`으로 붙여 보여 줍니다.
 - 결과는 4가지뿐입니다: **명백한 위험 신호(RED) / 추가 확인 필요(AMBER) / 위험 신호 없음(NORMAL) / 판단 불가(UNDECIDABLE)**.
   "안전합니다"라고 말하지 않고, 상대가 준 번호 대신 112·1394·1332 같은 **독립 확인 경로**를 안내합니다.
-- 메시지 속 링크는 **열지 않습니다**. 주소를 공식 도메인 목록과 대조하고, 필요할 때만 본문 없이 헤더만 확인합니다.
+- 메시지 속 링크는 **열지 않습니다**. 주소를 공식 도메인·일반 서비스 목록과 대조하고, 필요할 때만 본문 없이 헤더(HEAD)로 리다이렉트만 확인합니다.
+  AI가 링크에 미리 들어가 보지 않습니다 — 접속 자체가 사기범에게 "반응하는 번호"라는 신호가 되고, 악성앱이 내려올 수 있기 때문입니다.
 
 ## 2. 사용 모델 · 기술
 
@@ -24,7 +25,8 @@
 |---|---|---|
 | **LLM** | **Qwen** (`qwen4-max`, 한도 초과 시 `qwen3.8-max` → `qwen3.7-plus` 대체 · Alibaba Cloud DashScope OpenAI 호환 API) | 1단계 요구 행동 **구조화 추출**(JSON Schema 출력), 4단계 **근거 안에서만 설명** 작성 — `backend/src/qwen.ts` |
 | **검색** | **AutoRAG** (`@autorag/librarian` 2.16 — AutoRAG Lite 색인 + `autorag-mcp` MCP 서버) | 2단계 근거 검색, 업로드 파일 색인 — `backend/src/autorag.ts`, `backend/src/autoragMcp.ts` |
-| 판정 | 규칙 엔진 (`data/rules.yaml`, R1~R12 · A1~A8 · M1~M4 · U1·U2) | 3단계 — LLM이 판정하지 않고 규칙이 판정합니다 — `backend/src/rules.ts` |
+| 판정 | 규칙 엔진 (`data/rules.yaml`, R1~R12 · A1~A8 · M1~M4 · U1·U2) | 3단계 — LLM이 판정하지 않고 규칙이 판정합니다 — `backend/src/rules.ts` · 추출 보정 `backend/src/guards.ts` |
+| 카톡 가져오기 | [lazykatok](https://github.com/changeroa/lazykatok) CLI (Apple Silicon Mac 전용, 선택 기능) | 카톡 방을 고르고 기간(1/3/7/30일)을 정해 대화를 바로 가져옵니다 — `backend/src/lazykatok.ts` · `frontend/src/LazykatokPanel.tsx` |
 | 백엔드 | Node.js 24 · TypeScript · Fastify 5 · zod · SSE | `backend/` |
 | 프론트 | React 18 · Vite · TypeScript (라이브러리 추가 없음) | `frontend/` |
 
@@ -47,7 +49,8 @@ MCP(JSON-RPC over stdio)로 도구를 호출합니다. CLI는 MCP가 실패할 �
 
 ## 4. Qwen API · AutoRAG 호출을 화면에서 보기
 
-분석 화면 왼쪽 아래 **「API 호출 기록」** 패널에 모든 호출이 실시간으로 쌓입니다(SSE `call` 이벤트).
+분석 화면의 **「API 호출 기록」** 버튼을 누르면 오른쪽 패널의 「API 기록」 탭에 모든 호출이 실시간으로 쌓입니다(SSE `call` 이벤트).
+이 패널은 처음부터 켜져 있고, 오른쪽 위 ⚙ 설정의 「API 호출 기록 보기」로 끄고 켤 수 있습니다(브라우저에 기억).
 
 ```
 Qwen API  extract             qwen4-max    · format=json_schema · 토큰 812→164   3.21s
@@ -105,6 +108,9 @@ npm run dev
 | `AUTORAG_CLI` | (선택) `autorag` CLI 경로. 비우면 node 옆 전역 설치를 찾습니다 |
 | `AUTORAG_MCP_MODE` | (선택) `off`면 MCP 대신 CLI만 사용 |
 | `URL_CHECK_NETWORK` | (선택) `0`이면 링크 검사에서 네트워크(HEAD)를 쓰지 않습니다 |
+| `QWEN_TIMEOUT_MS` | (선택) Qwen 호출 한 번의 제한, 기본 120000(2분) — 큰 카톡 대화용으로 넉넉히 |
+| `JOB_TIMEOUT_MS` | (선택) 분석 한 건 전체 제한, 기본 300000(5분) |
+| `LAZYKATOK_BIN` | (선택) 이미 설치한 lazykatok 경로(Mac) |
 
 ### 테스트 · 평가
 
@@ -140,9 +146,11 @@ npx tsx eval/run_eval.ts --report          # eval/results/report.md
 ```
 입력(문자·카톡·메일, .txt/.eml 업로드)
  → 0·1 유형 분류 · 요구 행동 추출      Qwen (JSON Schema, source_span 검증, 코드 보정)
+                                       1.5만 자가 넘는 카톡은 나눠서 병렬 추출 후 합침
  → 2   근거 검색                       AutoRAG MCP autorag.search → [eN]
  → 2.5 링크 검사                       비접촉: 공식 도메인 대조 → 필요할 때만 HEAD
  → 3   규칙 대조                       rules.yaml → RED / AMBER / NORMAL / 판단 불가
+                                       3천 자가 넘는 대화는 요구 문장 앞뒤 400자만 키워드 조건에 씀
  → 4   판정·설명                       Qwen, 주어진 근거 안에서만 + 인용 검증
  → 결과 카드 (분류 · 근거 · 독립 확인 방법 · 이 번호로는 확인하지 마세요)
 ```
@@ -162,12 +170,12 @@ npx tsx eval/run_eval.ts --report          # eval/results/report.md
 
 ```
 backend/
-  src/        main·api(라우트·SSE) · pipeline(0~4단계) · qwen · autorag · autoragMcp · rules · urlCheck · uploads · eml · masking · trace
+  src/        main·api(라우트·SSE) · pipeline(0~4단계) · qwen · guards(추출 보정) · autorag · autoragMcp · rules · urlCheck · uploads · eml · masking · trace · lazykatok
   data/       rules.yaml · extraction_schema.json
   corpus/     지식팩 (공식 절차 5 · 공식 경보·공지 5 · 합성 개인 기록 6)
   demo/       업로드 시연용 합성 파일
-  eval/       eval_cases.jsonl(109건) · run_eval.ts
-  test/       urlCheck · guards 단위 테스트
+  eval/       eval_cases.jsonl(109건) · run_eval.ts(--mode qwen|qwen+rag · --only · --cases · --report)
+  test/       urlCheck · guards · newrules · corpus(규칙 인용↔원문 대조) · explain · chunk · lazykatok 단위 테스트
 frontend/
-  src/        App(입력) · AnalysisView(분석 화면) · CallPanel(API 호출 기록) · useAnalysis(SSE 상태) · styles.css
+  src/        App(입력) · AnalysisView(분석 화면) · CallPanel(API 호출 기록) · LazykatokPanel(카톡 가져오기) · useAnalysis(SSE 상태) · styles.css
 ```
