@@ -66,12 +66,14 @@ interface ChatArgs {
   maxTokens: number;
   timeoutMs?: number;
   model?: string;
+  /** json_schema로 보낼 스키마. 없으면 추출 스키마 */
+  schema?: { name: string; schema: Record<string, unknown> };
 }
 
 async function chat(a: ChatArgs): Promise<string> {
   const response_format =
     a.fmt === "json_schema"
-      ? ({ type: "json_schema", json_schema: { name: "extraction", schema: extractionJsonSchema(), strict: true } } as const)
+      ? ({ type: "json_schema", json_schema: { name: a.schema?.name ?? "extraction", schema: a.schema?.schema ?? extractionJsonSchema(), strict: true } } as const)
       : ({ type: "json_object" } as const);
   const body = {
     model: a.model ?? qwenModel(),
@@ -310,8 +312,72 @@ const EXPLAIN_SYSTEM = `너는 '절차대로'의 설명 작성기다. 판정은 
    "next_steps": ["..."]}
 7) points는 3~5개. 각 point는 한 문장(40자~120자). headline은 30자 이내.`;
 
+const EXPLAIN_SCHEMA = {
+  name: "explanation",
+  schema: {
+    type: "object",
+    additionalProperties: false,
+    required: ["headline", "points", "next_steps"],
+    properties: {
+      headline: { type: "string" },
+      points: {
+        type: "array",
+        items: {
+          type: "object",
+          additionalProperties: false,
+          required: ["point", "citations"],
+          properties: { point: { type: "string" }, citations: { type: "array", items: { type: "string" } } },
+        },
+      },
+      next_steps: { type: "array", items: { type: "string" } },
+    },
+  },
+};
+
 const VERIFY_CHANNELS = `- 경찰 112 / 경찰청 전기통신금융사기 통합대응단 1394 / 금융감독원 1332 / KISA 118
 - 상대가 알려준 번호·링크가 아니라 공식 홈페이지·대표번호로 직접 확인`;
+
+// 설명 응답을 {headline, points, next_steps} 객체로 맞춘다.
+// [12/10 qwen4-max] 객체를 배열로 감싸 [{headline, points}]로 줄 때가 있어 points가 있는 원소를 꺼낸다.
+export function explainObject(v: unknown): Partial<Explanation> {
+  if (Array.isArray(v)) {
+    const hit = v.find((x) => x && typeof x === "object" && Array.isArray((x as { points?: unknown }).points));
+    if (hit) return hit as Partial<Explanation>;
+    // [12/10 qwen4-max] 발동 규칙 배열({id, because, citations}[])을 그대로 돌려줄 때가 있다(다시 물어도 같았다).
+    // because는 rules.yaml의 검수된 문장이므로 그 문장과 근거 번호를 설명 문장으로 쓴다. 근거 번호 검증은 pipeline이 그대로 한다.
+    const rows = v.filter((x) => x && typeof x === "object" && typeof (x as { because?: unknown }).because === "string") as { because: string; citations?: unknown }[];
+    if (rows.length) return { points: rows.map((r) => ({ point: r.because, citations: Array.isArray(r.citations) ? r.citations.map(String) : [] })) } as Partial<Explanation>;
+    return {};
+  }
+  return (v && typeof v === "object" ? v : {}) as Partial<Explanation>;
+}
+
+export function explainPoints(j: Partial<Explanation>): { point: string; citations: string[] }[] {
+  if (!Array.isArray(j.points)) return [];
+  return (j.points as unknown[])
+    .map((p) =>
+      // 모델이 {point, citations} 대신 "문장 [e2]" 문자열 배열로 줄 때도 받는다(qwen3.7-plus 실측)
+      typeof p === "string"
+        ? { point: p, citations: [] as string[] }
+        : p && typeof (p as { point?: unknown }).point === "string"
+          ? {
+              point: (p as { point: string }).point,
+              citations: Array.isArray((p as { citations?: unknown }).citations) ? ((p as { citations: unknown[] }).citations).map(String) : [],
+            }
+          : null,
+    )
+    .filter((p): p is { point: string; citations: string[] } => p !== null);
+}
+
+// [12/10 qwen4-max] 발동 규칙을 JSON 배열로 주면 그 배열을 그대로 답으로 되돌려 줄 때가 있어 글 줄로 준다.
+function ruleLines(triggered: TriggeredRule[]): string {
+  if (triggered.length === 0) return "- 없음";
+  return triggered
+    .map((t) => {
+      return `- ${t.id} (${t.level}) ${t.title}: ${t.because}${t.citations.length ? ` [근거 ${t.citations.join(", ")}]` : ""}`;
+    })
+    .join("\n");
+}
 
 export async function explain(args: {
   label: Label;
@@ -324,7 +390,7 @@ export async function explain(args: {
   const ev = args.evidence.map((e) => `[e${e.e}] (${e.doc} / ${e.section || "-"}) ${e.quote.replace(/\s+/g, " ").slice(0, 500)}`).join("\n");
   const user = `[판정] ${args.label} — ${reason}
 [발동 규칙]
-${JSON.stringify(args.triggered.map(({ id, level, title, because, citations }) => ({ id, level, title, because, citations })), null, 1)}
+${ruleLines(args.triggered)}
 [추출 결과]
 ${JSON.stringify(args.extraction)}
 [근거]
@@ -332,23 +398,11 @@ ${ev}
 [사용자가 지금 해야 할 확인 경로]
 ${VERIFY_CHANNELS}
 위 내용으로 JSON을 출력해라.`;
-  const raw = await chatJson({ op: "explain", system: EXPLAIN_SYSTEM, user, maxTokens: 1200, wantSchema: false, timeoutMs: args.timeoutMs });
-  const j = (safeJson(raw) ?? {}) as Partial<Explanation>;
-  const points = Array.isArray(j.points)
-    ? (j.points as unknown[])
-        .map((p) =>
-          // 모델이 {point, citations} 대신 "문장 [e2]" 문자열 배열로 줄 때도 받는다(qwen3.7-plus 실측)
-          typeof p === "string"
-            ? { point: p, citations: [] as string[] }
-            : p && typeof (p as { point?: unknown }).point === "string"
-              ? {
-                  point: (p as { point: string }).point,
-                  citations: Array.isArray((p as { citations?: unknown }).citations) ? ((p as { citations: unknown[] }).citations).map(String) : [],
-                }
-              : null,
-        )
-        .filter((p): p is { point: string; citations: string[] } => p !== null)
-    : [];
+  // [12/10 qwen4-max] json_object로는 입력의 규칙·근거 배열을 그대로 돌려줄 때가 있어 객체 스키마를 강제한다.
+  const ask = () => chatJson({ op: "explain", system: EXPLAIN_SYSTEM, user, maxTokens: 1200, wantSchema: true, schema: EXPLAIN_SCHEMA, timeoutMs: args.timeoutMs });
+  const raw = await ask();
+  const j = explainObject(safeJson(raw));
+  const points = explainPoints(j);
   if (points.length === 0) console.warn(`[qwen] explain: points 없음 — 응답 앞부분: ${raw.slice(0, 600).replace(/\s+/g, " ")}`);
   // 본문에 [eN]만 있고 citations 배열이 비어 있으면 본문에서 뽑는다
   for (const p of points) if (p.citations.length === 0) p.citations = [...p.point.matchAll(/\[e(\d+)\]/g)].map((m) => `e${m[1]}`);
