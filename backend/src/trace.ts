@@ -52,3 +52,10 @@ export async function traced<T>(
     throw e;
   }
 }
+
+/** job 밖(세션 준비·업로드 색인)의 호출도 화면 호출 기록에 보이도록, 응답에 실어 보낼 목록을 모은다. */
+export async function collectCalls<T>(fn: () => Promise<T>): Promise<{ result: T; calls: CallTrace[] }> {
+  const t = runWithTrace(() => {}, fn);
+  const result = await t.promise;
+  return { result, calls: t.calls().filter((c) => c.status !== "start") };
+}

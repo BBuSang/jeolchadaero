@@ -59,7 +59,6 @@ interface ChatArgs {
 }
 
 async function chat(a: ChatArgs): Promise<string> {
-  const c = api();
   const response_format =
     a.fmt === "json_schema"
       ? ({ type: "json_schema", json_schema: { name: "extraction", schema: extractionJsonSchema(), strict: true } } as const)
@@ -87,6 +86,7 @@ async function chat(a: ChatArgs): Promise<string> {
       input_chars: a.user.length,
     },
     async () => {
+      const c = api(); // 키가 없으면 여기서 던진다 — 호출 기록에 "오류"로 남는다
       const r = await c.chat.completions.create(body as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming, {
         signal: AbortSignal.timeout(a.timeoutMs ?? TIMEOUT),
       });

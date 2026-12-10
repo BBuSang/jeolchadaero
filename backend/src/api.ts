@@ -10,6 +10,7 @@ import { decodeText } from "./encoding.ts";
 import { lazykatokStatus, platformTag, rooms, transcript } from "./lazykatok.ts";
 import { AnalyzeInput, LazykatokImportInput } from "./schemas.ts";
 import { channelOf, fixFilename, saveUpload } from "./uploads.ts";
+import { collectCalls } from "./trace.ts";
 import { countCorpusDocs } from "./corpusInfo.ts";
 
 export const SESSION_ID = /^[A-Za-z0-9_-]{1,64}$/;
@@ -36,8 +37,8 @@ export async function registerRoutes(app: FastifyInstance) {
   app.post("/api/session", async (req, reply) => {
     const sid = (req.body as { session_id?: string } | undefined)?.session_id ?? "";
     if (!SESSION_ID.test(sid) || sid === "_warmup") return badRequest(reply, "bad_session_id");
-    const r = await ensureSession(sid);
-    return { session_id: sid, docs: r.docs, indexed: r.indexed, mode: r.mode };
+    const { result: r, calls } = await collectCalls(() => ensureSession(sid));
+    return { session_id: sid, docs: r.docs, indexed: r.indexed, mode: r.mode, calls };
   });
 
   app.delete("/api/session/:sid", async (req, reply) => {
@@ -70,10 +71,12 @@ export async function registerRoutes(app: FastifyInstance) {
     if (!/\.(txt|eml)$/i.test(filename)) return badRequest(reply, "unsupported_type", 415);
     const decoded = decodeText(buf);
     if (!decoded) return badRequest(reply, "upload_bad_encoding");
-    await ensureSession(sid);
-    const saved = await saveUpload(sid, filename, decoded.text, channelOf(filename));
+    const { result: saved, calls } = await collectCalls(async () => {
+      await ensureSession(sid);
+      return saveUpload(sid, filename, decoded.text, channelOf(filename));
+    });
     req.log.info({ file_id: saved.file_id, chars: saved.chars, encoding: decoded.encoding }, "upload saved");
-    return saved;
+    return { ...saved, calls };
   });
 
   app.post("/api/analyze", async (req, reply) => {
