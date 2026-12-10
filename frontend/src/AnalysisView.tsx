@@ -355,7 +355,7 @@ export function AnalysisView({
               <ul className="explain">
                 {card.explanations.map((x, k) => (
                   <li key={k} className="appear" style={{ animationDelay: `${k * 120}ms` }}>
-                    {x.point}{" "}
+                    {x.point.replace(/\s*\[e\d+\]/g, "").trim()}{" "}
                     {eNums(x.citations).map((n) => (
                       <button key={n} className="ecite" onClick={() => openE(n)}>
                         [e{n}]

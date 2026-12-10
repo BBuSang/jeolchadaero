@@ -63,6 +63,7 @@ export default function App() {
   const sid = useRef(newSid());
   const sessionPromise = useRef<Promise<string> | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const retryTimer = useRef<number | null>(null);
   const { state, start, reset } = useAnalysis();
 
   const addPrepCalls = useCallback((scope: string, calls: CallTrace[] | undefined) => {
@@ -100,8 +101,13 @@ export default function App() {
       .catch(() => {
         setHealth(null);
         setHealthErr(true);
+        // 백엔드가 첫 색인(약 30초) 중이면 포트가 아직 안 열려 있다 — 3초마다 다시 본다
+        if (retryTimer.current) window.clearTimeout(retryTimer.current);
+        retryTimer.current = window.setTimeout(() => checkRef.current(), 3000);
       });
   }, [ensureSession]);
+  const checkRef = useRef(checkHealth);
+  checkRef.current = checkHealth;
 
   useEffect(() => {
     checkHealth();
