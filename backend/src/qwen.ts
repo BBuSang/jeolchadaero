@@ -20,6 +20,15 @@ export interface ExtractResult {
 }
 
 export const qwenModel = () => process.env.QWEN_MODEL || "qwen3.7-plus";
+// 해커톤에서 호출 한도를 늘려 둔 모델만 대체로 쓴다. 기본 모델이 429(한도 초과)면 순서대로 넘어간다.
+const fallbackModels = () =>
+  (process.env.QWEN_FALLBACK_MODELS ?? "qwen3.8-flash,qwen3.8-max")
+    .split(",")
+    .map((x) => x.trim())
+    .filter(Boolean);
+let lastUsedModel: string | null = null;
+/** 마지막으로 응답한 모델(대체 모델로 넘어갔으면 그 이름) — 결과 카드 meta.qwen_model */
+export const usedModel = () => lastUsedModel ?? qwenModel();
 const TIMEOUT = 20_000;
 
 let client: OpenAI | null = null;
@@ -56,6 +65,7 @@ interface ChatArgs {
   fmt: Fmt;
   maxTokens: number;
   timeoutMs?: number;
+  model?: string;
 }
 
 async function chat(a: ChatArgs): Promise<string> {
@@ -64,7 +74,7 @@ async function chat(a: ChatArgs): Promise<string> {
       ? ({ type: "json_schema", json_schema: { name: "extraction", schema: extractionJsonSchema(), strict: true } } as const)
       : ({ type: "json_object" } as const);
   const body = {
-    model: qwenModel(),
+    model: a.model ?? qwenModel(),
     messages: [
       { role: "system" as const, content: a.system },
       { role: "user" as const, content: a.user },
@@ -106,8 +116,30 @@ async function chat(a: ChatArgs): Promise<string> {
   ).then(String);
 }
 
-/** json_schema → (400/422) json_object 강등, thinking 플래그 거부 시 한 번 빼고 재시도. */
+function isRateLimited(e: unknown): boolean {
+  const err = e as { status?: number; message?: string; code?: string };
+  return err.status === 429 || /throttl|rate.?limit|quota|limit_requests|too many requests/i.test(`${err.code ?? ""} ${err.message ?? ""}`);
+}
+
+/** 기본 모델 → (429면) 허용 목록의 대체 모델 순서로 시도한다. */
 async function chatJson(a: Omit<ChatArgs, "fmt"> & { wantSchema: boolean }): Promise<string> {
+  const models = [...new Set([a.model ?? qwenModel(), ...fallbackModels()])];
+  for (const [i, model] of models.entries()) {
+    try {
+      const out = await chatJsonOne({ ...a, model });
+      lastUsedModel = model;
+      return out;
+    } catch (e) {
+      if (!isRateLimited(e)) throw mapError(e);
+      if (i === models.length - 1) throw qwenError("qwen_rate_limited", `Qwen 호출 한도 초과 (${models.join(", ")})`);
+      console.warn(`[qwen] ${model} 한도 초과(429) → ${models[i + 1]}로 재시도`);
+    }
+  }
+  throw qwenError("qwen_error", "Qwen 호출 실패");
+}
+
+/** json_schema → (400/422) json_object 강등, thinking 플래그 거부 시 한 번 빼고 재시도. 오류는 원형 그대로 던진다. */
+async function chatJsonOne(a: Omit<ChatArgs, "fmt"> & { wantSchema: boolean }): Promise<string> {
   const fmt: Fmt = a.wantSchema && !schemaUnsupported ? "json_schema" : "json_object";
   try {
     return await chat({ ...a, fmt });
@@ -116,13 +148,13 @@ async function chatJson(a: Omit<ChatArgs, "fmt"> & { wantSchema: boolean }): Pro
     const msg = String((e as Error).message ?? "");
     if (status === 400 && sendThinkingFlag && /enable_thinking|thinking/i.test(msg)) {
       sendThinkingFlag = false;
-      return chatJson(a);
+      return chatJsonOne(a);
     }
     if (fmt === "json_schema" && (status === 400 || status === 422)) {
       schemaUnsupported = true;
       return chat({ ...a, fmt: "json_object" });
     }
-    throw mapError(e);
+    throw e;
   }
 }
 
@@ -303,10 +335,21 @@ ${VERIFY_CHANNELS}
   const raw = await chatJson({ op: "explain", system: EXPLAIN_SYSTEM, user, maxTokens: 1200, wantSchema: false, timeoutMs: args.timeoutMs });
   const j = (safeJson(raw) ?? {}) as Partial<Explanation>;
   const points = Array.isArray(j.points)
-    ? j.points
-        .filter((p) => p && typeof p.point === "string")
-        .map((p) => ({ point: p.point, citations: Array.isArray(p.citations) ? p.citations.map(String) : [] }))
+    ? (j.points as unknown[])
+        .map((p) =>
+          // 모델이 {point, citations} 대신 "문장 [e2]" 문자열 배열로 줄 때도 받는다(qwen3.7-plus 실측)
+          typeof p === "string"
+            ? { point: p, citations: [] as string[] }
+            : p && typeof (p as { point?: unknown }).point === "string"
+              ? {
+                  point: (p as { point: string }).point,
+                  citations: Array.isArray((p as { citations?: unknown }).citations) ? ((p as { citations: unknown[] }).citations).map(String) : [],
+                }
+              : null,
+        )
+        .filter((p): p is { point: string; citations: string[] } => p !== null)
     : [];
+  if (points.length === 0) console.warn(`[qwen] explain: points 없음 — 응답 앞부분: ${raw.slice(0, 600).replace(/\s+/g, " ")}`);
   // 본문에 [eN]만 있고 citations 배열이 비어 있으면 본문에서 뽑는다
   for (const p of points) if (p.citations.length === 0) p.citations = [...p.point.matchAll(/\[e(\d+)\]/g)].map((m) => `e${m[1]}`);
   return {

@@ -9,7 +9,7 @@ import path from "node:path";
 import * as autorag from "./autorag.ts";
 import { emit, type Job } from "./jobs.ts";
 import { maskExtraction } from "./masking.ts";
-import { explain, extract, qwenModel } from "./qwen.ts";
+import { explain, extract, usedModel } from "./qwen.ts";
 import { HEADLINES, evaluate, ruleById, summaryOf, verdictOf } from "./rules.ts";
 import { scrubAssertion } from "./guards.ts";
 import { ExtractionSchema, type Extraction } from "./schemas.ts";
@@ -205,7 +205,7 @@ async function pipeline(
       meta: {
         used_autorag: usedAutorag,
         autorag_mode: autorag.currentMode(),
-        qwen_model: qwenModel(),
+        qwen_model: usedModel(),
         elapsed_ms: t(),
         warnings,
         calls: calls().map(({ status: _s, ...c }) => c),
