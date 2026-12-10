@@ -1,5 +1,5 @@
 // 화면 2 — 분석 화면 (CLAUDE_3 3.0~3.7). 블록은 위에서 아래로만 늘어난다.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CallPanel } from "./CallPanel.tsx";
 import { maskText } from "./masking.ts";
 import type { CallTrace, DontContact, Evidence, Message, UrlCheck } from "./types.ts";
@@ -94,9 +94,9 @@ function EvidencePanel({ evidence, index, onMove, searchOff }: { evidence: Evide
   return (
     <section className="card evpanel">
       {evidence.length > 0 && (
-        <div className="ev-tabs" role="tablist" aria-label="근거 번호">
+        <div className="ev-tabs" role="group" aria-label="근거 번호">
           {evidence.map((x, i) => (
-            <button key={x.e} role="tab" aria-selected={i === index} className={`ev-tab appear ${i === index ? "on" : ""}`} onClick={() => onMove(i)}>
+            <button key={x.e} aria-pressed={i === index} aria-label={`근거 ${x.e}`} className={`ev-tab appear ${i === index ? "on" : ""}`} onClick={() => onMove(i)}>
               {x.e}
             </button>
           ))}
@@ -219,11 +219,17 @@ export function AnalysisView({
     setTab("ev");
     setSideOpen(true);
   };
+  const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!sideOpen) return;
+    if (!sideOpen || !window.matchMedia("(max-width: 1199px)").matches) return; // 넓은 화면은 고정 패널이라 포커스를 옮기지 않는다
+    const back = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
     const k = (e: KeyboardEvent) => e.key === "Escape" && setSideOpen(false);
     window.addEventListener("keydown", k);
-    return () => window.removeEventListener("keydown", k);
+    return () => {
+      window.removeEventListener("keydown", k);
+      back?.focus();
+    };
   }, [sideOpen]);
   const reqSpans = useMemo(() => (stream.requests ?? []).map((r) => r.source_span), [stream.requests]);
   const contactSpans = useMemo(() => stream.contacts.map((c) => c.source_span), [stream.contacts]);
@@ -245,6 +251,15 @@ export function AnalysisView({
 
   return (
     <div className="analysis">
+      <p className="sr-only" aria-live="polite">
+        {errText
+          ? `오류: ${errText}`
+          : v
+            ? `판정: ${BADGE[label!]}. ${v.verdict.headline}`
+            : stream.phase === "running"
+              ? (STEPS[stream.steps.indexOf("run")]?.running ?? "분석 중")
+              : ""}
+      </p>
       {/* ---------- 왼쪽: ① 받은 메시지 ---------- */}
       <div className="col-left">
         <section className="card">
@@ -468,16 +483,21 @@ export function AnalysisView({
 
       {/* ---------- 오른쪽: 근거 | API 기록 ---------- */}
       <aside className={`col-side ${sideOpen ? "open" : ""}`} aria-label="근거와 API 호출 기록">
-        <div className="side-tabs" role="tablist">
-          <button role="tab" aria-selected={tab === "ev" || !showCalls} className={tab === "ev" || !showCalls ? "on" : ""} onClick={() => setTab("ev")}>
-            근거 {stream.evidence.length}
-          </button>
-          {showCalls && (
-            <button role="tab" aria-selected={tab === "calls"} className={tab === "calls" ? "on" : ""} onClick={() => setTab("calls")}>
-              API 기록 {allCalls.length}
-            </button>
+        <div className="side-tabs" role="group" aria-label="오른쪽 패널 보기">
+          {showCalls ? (
+            <>
+              <button aria-pressed={tab === "ev"} className={tab === "ev" ? "on" : ""} onClick={() => setTab("ev")}>
+                근거 {stream.evidence.length}
+              </button>
+              <button aria-pressed={tab === "calls"} className={tab === "calls" ? "on" : ""} onClick={() => setTab("calls")}>
+                API 기록 {allCalls.length}
+              </button>
+            </>
+          ) : (
+            // 보기가 하나뿐이면 누를 것처럼 보이지 않게 제목으로
+            <h3 className="side-title">근거 {stream.evidence.length}</h3>
           )}
-          <button className="side-close narrow-only" onClick={() => setSideOpen(false)} aria-label="닫기">
+          <button ref={closeRef} className="side-close narrow-only" onClick={() => setSideOpen(false)} aria-label="근거 패널 닫기">
             ✕
           </button>
         </div>

@@ -215,9 +215,10 @@ export default function App() {
                 <input type="checkbox" checked={showCalls} onChange={(e) => setShowCalls(e.target.checked)} />
                 <span>
                   API 호출 기록 보기
-                  <small>Qwen·AutoRAG 호출의 요청 모양과 응답 요약을 화면에 표시합니다</small>
+                  <small>분석 화면 오른쪽 패널에 Qwen·AutoRAG 호출 탭을 표시합니다</small>
                 </span>
               </label>
+              <CallPanel calls={prepCalls} title="API 호출 기록 (세션 준비·업로드)" compact />
             </div>
           </details>
         </div>
@@ -232,23 +233,22 @@ export default function App() {
             <p>요구하는 행동을 공식 절차와 내 기록에 비추어 봅니다</p>
           </section>
 
-          {uploads.length > 0 && (
-            <div className="chips upload-chips">
-              {uploads.map((u) => (
-                <span key={u.key} className={`chip file ${u.error ? "bad" : ""}`}>
-                  📎 {u.filename} ·{" "}
-                  {u.error
-                    ? `${u.error} — 본문만으로 분석할 수 있습니다`
-                    : u.file_id
-                      ? `${u.chars?.toLocaleString()}자 · 읽기 완료`
-                      : "올리는 중…"}
-                  <button type="button" className="chip-x" onClick={() => setUploads((us) => us.filter((x) => x.key !== u.key))} aria-label={`${u.filename} 빼기`}>
-                    ✕
-                  </button>
-                </span>
-              ))}
-            </div>
-          )}
+          {/* 항상 렌더: 비어 있다가 바뀌어야 화면 낭독기가 읽는다 */}
+          <div className="chips upload-chips" aria-live="polite">
+            {uploads.map((u) => (
+              <span key={u.key} className={`chip file ${u.error ? "bad" : ""}`}>
+                📎 {u.filename} ·{" "}
+                {u.error
+                  ? `${u.error} — 본문만으로 분석할 수 있습니다`
+                  : u.file_id
+                    ? `${u.chars?.toLocaleString()}자 · 읽기 완료`
+                    : "올리는 중…"}
+                <button type="button" className="chip-x" onClick={() => setUploads((us) => us.filter((x) => x.key !== u.key))} aria-label={`${u.filename} 빼기`}>
+                  ✕
+                </button>
+              </span>
+            ))}
+          </div>
 
           {/* 컴포저 — 입력창 전체가 파일 드롭 대상 */}
           <div
@@ -309,6 +309,9 @@ export default function App() {
                   e.target.value = "";
                 }}
               />
+              {/* 카톡 방 불러오기: 다른 개발자가 onClick(lazykatok 연동)을 붙일 자리.
+                  가져온 대화는 upload()와 같은 흐름(업로드 칩 → fileIds)으로 넘기면 분석에 바로 들어간다.
+                  쓸 수 없는 환경(Apple Silicon Mac + lazykatok 아님)에서는 버튼을 숨긴다. */}
               {lkEnabled && (
                 <button className="tool" aria-label="카톡 방 불러오기" title="카톡 방 불러오기 (lazykatok)">
                   카톡 방
@@ -324,12 +327,15 @@ export default function App() {
               </button>
             </div>
           </div>
-          {!canAnalyze && <p className="hint send-hint">{!health ? "서버 연결을 기다리는 중입니다." : "메시지를 붙여 넣거나 파일을 올리면 분석할 수 있습니다."}</p>}
+          {/* 자리를 항상 차지해야 예시를 눌렀을 때 아래 줄이 튀지 않는다 */}
+          <p className={`hint send-hint ${canAnalyze ? "is-off" : ""}`} aria-hidden={canAnalyze}>
+            {!health ? "서버 연결을 기다리는 중입니다." : "메시지를 붙여 넣거나 파일을 올리면 분석할 수 있습니다."}
+          </p>
 
           <div className="tryit">
             <span className="tryit-label">직접 해보기</span>
             {EXAMPLES.map((ex) => (
-              <button key={ex.label} className="btn ex" onClick={() => {
+              <button key={ex.label} className="btn ex" aria-label={ex.label.replace(/^\S+\s/, "")} onClick={() => {
                   if (rows.some((r) => r.text.trim()) && !window.confirm("입력한 메시지를 예시로 바꿀까요?")) return;
                   setRows([{ channel: ex.channel, text: ex.text }]);
                 }}>
@@ -341,12 +347,11 @@ export default function App() {
           <p className="safety">지금 상대와 통화 중이라면, 먼저 끊고 확인하세요.</p>
           <p className="pii">계좌번호·주민등록번호는 가려서 보여 주고 저장하지 않습니다. 올린 대화는 이 창을 닫으면 지웁니다.</p>
 
-          {showCalls && <CallPanel calls={prepCalls} title="API 호출 기록 (세션 준비·업로드)" compact />}
-          <p className="muted small footnote">
+          <footer className="muted small footnote">
             예시 문장과 데모 파일은 모두 합성 데이터입니다. 이 서비스는 외부 기관으로 아무것도 자동 전송하지 않습니다.
             <br />
             TypeScript · Fastify · AutoRAG Lite · Qwen
-          </p>
+          </footer>
         </main>
       )}
     </div>
