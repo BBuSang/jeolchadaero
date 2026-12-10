@@ -54,6 +54,8 @@ cd frontend && npm install && cd ..
 | `QWEN_BASE_URL` | `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` (그대로) |
 | `QWEN_MODEL` | `qwen4-max` (그대로) |
 | `QWEN_FALLBACK_MODELS` | `qwen3.8-max,qwen3.7-plus` — 기본 모델이 한도 초과(429)면 순서대로 넘어갑니다 |
+| `QWEN_TIMEOUT_MS` | `120000` — Qwen 호출 한 번의 시간 제한(2분). 큰 카톡 대화 추출이 오래 걸려 넉넉히 둡니다 |
+| `JOB_TIMEOUT_MS` | `300000` — 분석 한 건 전체의 시간 제한(5분). 화면은 330초까지 기다립니다 |
 
 **사용 가능한 모델** — 해커톤에서 호출 한도를 늘려 둔 모델만 쓰세요. 그 밖의 모델은 사람이 몰리면 막힐 수 있습니다.
 

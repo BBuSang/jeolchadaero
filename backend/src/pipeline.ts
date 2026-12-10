@@ -9,7 +9,7 @@ import path from "node:path";
 import * as autorag from "./autorag.ts";
 import { emit, type Job } from "./jobs.ts";
 import { maskExtraction } from "./masking.ts";
-import { explain, extract, usedModel } from "./qwen.ts";
+import { explain, extract, usedModel, qwenTimeoutMs } from "./qwen.ts";
 import { HEADLINES, evaluate, ruleById, summaryOf, verdictOf } from "./rules.ts";
 import { scrubAssertion } from "./guards.ts";
 import { ExtractionSchema, type Extraction } from "./schemas.ts";
@@ -37,7 +37,7 @@ export const ACTION_QUERY: Record<string, string> = {
 };
 
 const STAGE_NAMES = ["유형 분류", "요구 행동 추출", "근거 검색", "규칙 대조", "판정·설명"];
-const JOB_TIMEOUT_MS = Number(process.env.JOB_TIMEOUT_MS ?? 60_000);
+const JOB_TIMEOUT_MS = Number(process.env.JOB_TIMEOUT_MS ?? 300_000); // [12/10] 큰 카톡 대화용으로 넉넉히(5분)
 const CITE = /\[e(\d+)\]/g;
 const normalize = (s: string) => s.replace(/​/g, "").replace(/\s+/g, " ").trim();
 
@@ -322,7 +322,7 @@ async function pipeline(
   }
   stage(4, "start");
   try {
-    const ex = await explain({ label, triggered, extraction, evidence, timeoutMs: Math.min(20_000, remain) });
+    const ex = await explain({ label, triggered, extraction, evidence, timeoutMs: Math.min(qwenTimeoutMs(), remain) });
     const { kept, dropped } = validateCitations(ex.points, evidence);
     if (dropped) warnings.push(`citations_dropped:${dropped}`);
     let scrubbed = 0;

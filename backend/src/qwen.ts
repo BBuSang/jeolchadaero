@@ -29,7 +29,9 @@ const fallbackModels = () =>
 let lastUsedModel: string | null = null;
 /** 마지막으로 응답한 모델(대체 모델로 넘어갔으면 그 이름) — 결과 카드 meta.qwen_model */
 export const usedModel = () => lastUsedModel ?? qwenModel();
-const TIMEOUT = 20_000;
+// [12/10] 큰 카톡 대화는 추출에 20초를 넘겨 '판단 불가'가 났다 → 넉넉히 두고 .env로 조정한다.
+const TIMEOUT = Number(process.env.QWEN_TIMEOUT_MS ?? 120_000);
+export const qwenTimeoutMs = () => TIMEOUT;
 
 let client: OpenAI | null = null;
 function api(): OpenAI {
@@ -183,6 +185,8 @@ const EXTRACT_SYSTEM = `너는 한국 보이스피싱·메신저피싱 대화를
    app_delete, remote_control, credential_share, personal_info_submit, link_access,
    visit_place, stay_place, keep_on_call, isolation, keep_secret, other
 4) 상대가 '요구'한 것만 requests에 넣는다. 단순 안내·인사·잡담은 넣지 않는다.
+   사기 문장을 따옴표로 인용하거나 사례로 이야기하는 것(예: 사기범이 "인증번호 불러 주세요"라고 한대)은
+   지금 이 대화에서 하는 요구가 아니므로 넣지 않는다. 친구·동료가 서로 보내는 링크·앱 소개도 평소 대화다 — 있는 그대로 적되 과장하지 않는다.
 5) 압박 신호는 pressure_tactics에만 넣는다: urgency(시간 압박), secrecy(비밀 유지),
    threat_of_penalty(처벌·구속·지급정지 협박), isolation(가족·지인 차단·고립),
    authority_claim(권위 과시).
@@ -230,7 +234,7 @@ function parseJson(raw: string): unknown {
 
 async function extractOnce(channel: Channel, text: string, extra = "", timeoutMs = TIMEOUT): Promise<Extraction> {
   const user = userPrompt(channel, text) + extra;
-  const raw = await chatJson({ op: "extract", system: EXTRACT_SYSTEM, user, maxTokens: 1600, wantSchema: true, timeoutMs });
+  const raw = await chatJson({ op: "extract", system: EXTRACT_SYSTEM, user, maxTokens: 4000, wantSchema: true, timeoutMs });
   let parsed = ExtractionSchema.safeParse(safeJson(raw));
   if (!parsed.success) {
     // json_object 경로에서 잦다 → 오류를 붙여 1회 재시도

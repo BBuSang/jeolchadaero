@@ -183,7 +183,7 @@ export function useAnalysis() {
           busy.current = false;
           if (fallback.current) window.clearTimeout(fallback.current);
         });
-        // 결과 없이 90초 → 결과 폴링 1회
+        // 결과 없이 330초(백엔드 분석 제한 300초 + 여유) → 결과 폴링 1회. [12/10] 큰 카톡 대화는 오래 걸린다
         fallback.current = window.setTimeout(async () => {
           if (cardRef.current) return;
           const card = await api.result(job_id).catch(() => null);
@@ -192,11 +192,11 @@ export function useAnalysis() {
             dispatch({ type: "done", totalMs: card.meta?.elapsed_ms ?? 0 });
           } else {
             dispatch({ type: "error", code: "no_result", message: "결과를 받지 못했습니다.", stage: null });
-            dispatch({ type: "done", totalMs: 90_000 });
+            dispatch({ type: "done", totalMs: 330_000 });
           }
           cleanup();
           busy.current = false;
-        }, 90_000);
+        }, 330_000);
       } catch (e) {
         const code = e instanceof ApiError ? e.code : "network";
         dispatch({ type: "start", jobId: "" });

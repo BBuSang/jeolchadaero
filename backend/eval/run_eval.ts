@@ -106,7 +106,7 @@ async function run(mode: "qwen" | "qwen+rag", base: string, out: string) {
         options: { skip_autorag: mode === "qwen" },
       });
       let card: Card | null = null;
-      while (!card && Date.now() - t0 < 60_000) {
+      while (!card && Date.now() - t0 < Number(process.env.EVAL_WAIT_MS ?? 330_000)) {
         await sleep(1000);
         const r = await fetch(`${base}/api/result/${job_id}`);
         if (r.status === 200) {
