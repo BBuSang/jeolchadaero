@@ -7,7 +7,7 @@ import { closeSession, currentMode, ensureSession } from "./autorag.ts";
 import { attach, cleanup, createJob, getJob, lastResult } from "./jobs.ts";
 import { runPipeline } from "./pipeline.ts";
 import { decodeText } from "./encoding.ts";
-import { lazykatokStatus, platformTag, rooms, transcript } from "./lazykatok.ts";
+import { installLazykatok, LAZYKATOK_VERSION, lazykatokStatus, openPermissionSettings, platformTag, rooms, transcript } from "./lazykatok.ts";
 import { AnalyzeInput, LazykatokImportInput } from "./schemas.ts";
 import { channelOf, fixFilename, saveUpload } from "./uploads.ts";
 import { collectCalls } from "./trace.ts";
@@ -31,6 +31,9 @@ export async function registerRoutes(app: FastifyInstance) {
       platform: platformTag(),
       lazykatok_available: lk.available,
       lazykatok_reason: lk.reason,
+      // Apple Silicon Mac인데 아직 없으면 버튼으로 설치할 수 있다
+      lazykatok_installable: lk.reason === "lazykatok_not_installed",
+      lazykatok_version: LAZYKATOK_VERSION,
     };
   });
 
@@ -129,15 +132,44 @@ export async function registerRoutes(app: FastifyInstance) {
     return r;
   });
 
-  // ── (선택) lazykatok — Apple Silicon macOS + 설치·권한이 있을 때만 ──
+  // ── (선택) lazykatok — Apple Silicon macOS 전용. 없으면 install로 backend/.tools/bin에 받는다 ──
+  const lkError = (reply: FastifyReply, e: unknown) => {
+    const err = e as { code?: string; killed?: boolean; detail?: string };
+    if (err.killed) return badRequest(reply, "lazykatok_timeout", 504);
+    if (err.code === "lazykatok_permission" || err.code === "lazykatok_source_failed")
+      return reply.code(409).send({ code: err.code, detail: err.detail });
+    if (err.code === "lazykatok_empty_range" || err.code === "lazykatok_chat_not_found") return badRequest(reply, err.code);
+    throw e;
+  };
+
+  app.post("/api/lazykatok/install", async (_req, reply) => {
+    try {
+      return await installLazykatok();
+    } catch (e) {
+      const code = (e as { code?: string }).code;
+      if (code === "not_macos_arm64") return badRequest(reply, code, 501);
+      if (code?.startsWith("lazykatok_")) {
+        console.error("[lazykatok] install failed:", (e as Error).message);
+        return badRequest(reply, code, 502);
+      }
+      throw e;
+    }
+  });
+
+  app.post("/api/lazykatok/permissions", async (_req, reply) => {
+    const lk = await lazykatokStatus();
+    if (!lk.available) return reply.code(501).send({ code: "lazykatok_unavailable", reason: lk.reason });
+    await openPermissionSettings();
+    return { opened: true };
+  });
+
   app.post("/api/lazykatok/rooms", async (_req, reply) => {
     const lk = await lazykatokStatus();
     if (!lk.available) return reply.code(501).send({ code: "lazykatok_unavailable", reason: lk.reason });
     try {
       return await rooms();
     } catch (e) {
-      if ((e as { killed?: boolean }).killed) return badRequest(reply, "lazykatok_timeout", 504);
-      throw e;
+      return lkError(reply, e);
     }
   });
 
@@ -154,10 +186,7 @@ export async function registerRoutes(app: FastifyInstance) {
       const saved = await saveUpload(session_id, `lazykatok_${chat_id}.txt`, t.text, "kakao");
       return { ...saved, messages: t.messages };
     } catch (e) {
-      const err = e as { code?: string; killed?: boolean };
-      if (err.killed) return badRequest(reply, "lazykatok_timeout", 504);
-      if (err.code === "lazykatok_empty_range" || err.code === "lazykatok_chat_not_found") return badRequest(reply, err.code);
-      throw e;
+      return lkError(reply, e);
     }
   });
 }

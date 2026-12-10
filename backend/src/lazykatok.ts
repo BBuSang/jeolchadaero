@@ -1,7 +1,14 @@
 // src/lazykatok.ts — 서버가 자기 환경을 판정한다(프론트가 OS를 추측하지 않는다).
+// [12/10] 팀원 Mac마다 설치 위치가 달라 PATH만 보면 "미설치"가 된다. 찾는 순서:
+//   1) .env의 LAZYKATOK_BIN  2) backend/.tools/bin/lazykatok(버튼으로 자동 설치되는 곳)  3) PATH의 lazykatok
+// 없으면 /api/lazykatok/install이 GitHub 릴리스(버전·SHA-256 고정)를 받아 2)에 넣는다.
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync } from "node:fs";
+import { chmod, copyFile, mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { promisify } from "node:util";
 import os from "node:os";
+import path from "node:path";
 
 const run = promisify(execFile);
 
@@ -14,33 +21,135 @@ export function platformTag(): PlatformTag {
   return "linux";
 }
 
-let cached: { available: boolean; reason: LazykatokReason | null } | null = null;
+// ── 설치 대상: 버전과 체크섬을 고정한다(최신을 그때그때 받지 않는다) ──
+export const LAZYKATOK_VERSION = "0.3.5";
+const ASSET = `lazykatok-${LAZYKATOK_VERSION}-aarch64-apple-darwin`;
+const RELEASE_URL = `https://github.com/changeroa/lazykatok/releases/download/v${LAZYKATOK_VERSION}/${ASSET}.tar.gz`;
+const RELEASE_SHA256 = "09c8ac3ea30124cbe12f87ad2635bfb4f5b0a6036fb28ed24aa5726fb2d8c551";
+const TOOLS_BIN = path.join(process.cwd(), ".tools", "bin");
+const LOCAL_BIN = path.join(TOOLS_BIN, "lazykatok");
 
-/** (available, reason). 서버 시작 시 1회 계산해 캐시한다(매 요청 probe 금지). */
+// 첫 sync는 카톡 DB 전체를 아카이브로 옮기므로 오래 걸릴 수 있다
+const TIMEOUT = { doctor: 5_000, sync: 120_000, chats: 30_000, transcript: 30_000, download: 180_000 };
+
+type Status = { available: boolean; reason: LazykatokReason | null; bin: string | null };
+let cached: Status | null = null;
+
+function candidates(): string[] {
+  const out: string[] = [];
+  const env = process.env.LAZYKATOK_BIN?.trim();
+  if (env) {
+    if (existsSync(env)) out.push(env);
+    else console.error(`[lazykatok] LAZYKATOK_BIN=${env} 파일이 없어 건너뜁니다`);
+  }
+  if (existsSync(LOCAL_BIN)) out.push(LOCAL_BIN);
+  out.push("lazykatok"); // PATH
+  return out;
+}
+
+/** (available, reason). 서버 시작 시 1회 계산해 캐시한다(매 요청 probe 금지). 설치 직후에만 다시 계산한다. */
 export async function lazykatokStatus(): Promise<{ available: boolean; reason: LazykatokReason | null }> {
+  const s = await probe();
+  return { available: s.available, reason: s.reason };
+}
+
+async function probe(): Promise<Status> {
   if (cached) return cached;
-  if (platformTag() !== "macos-arm64") {
-    cached = { available: false, reason: "not_macos_arm64" };
-    return cached;
+  if (platformTag() !== "macos-arm64") return (cached = { available: false, reason: "not_macos_arm64", bin: null });
+  let reason: LazykatokReason = "lazykatok_not_installed";
+  for (const bin of candidates()) {
+    try {
+      // doctor는 플래그 없이 부르면 macOS 권한 프롬프트를 띄우지 않는다.
+      // --macos-probe를 붙이지 마라(다른 앱 데이터 접근 프롬프트가 뜬다).
+      await run(bin, ["doctor", "--json"], { timeout: TIMEOUT.doctor });
+      return (cached = { available: true, reason: null, bin });
+    } catch (e) {
+      const err = e as NodeJS.ErrnoException & { killed?: boolean };
+      if (err.code === "ENOENT") continue;
+      reason = err.killed ? "probe_timeout" : "permission_denied";
+    }
   }
+  return (cached = { available: false, reason, bin: null });
+}
+
+async function lk(args: string[], timeout: number) {
+  const s = await probe();
+  if (!s.bin) throw Object.assign(new Error("lazykatok unavailable"), { code: "lazykatok_unavailable" });
+  return run(s.bin, args, { timeout, maxBuffer: 16 * 1024 * 1024 });
+}
+
+/** lazykatok이 실패하면 stdout에 {ok:false,error:{code,message,cause}}를 찍는다 → 화면에 쓸 코드로 바꾼다 */
+function sourceError(e: unknown): Error {
+  const err = e as { stdout?: string; killed?: boolean; message?: string };
+  if (err.killed) return Object.assign(new Error("timeout"), { killed: true });
+  let detail = err.message ?? "";
   try {
-    // doctor는 플래그 없이 부르면 macOS 권한 프롬프트를 띄우지 않는다.
-    // --macos-probe를 붙이지 마라(다른 앱 데이터 접근 프롬프트가 뜬다).
-    await run("lazykatok", ["doctor", "--json"], { timeout: 3000 });
-    cached = { available: true, reason: null };
-  } catch (e) {
-    const err = e as NodeJS.ErrnoException & { killed?: boolean };
-    if (err.code === "ENOENT") cached = { available: false, reason: "lazykatok_not_installed" };
-    else if (err.killed) cached = { available: false, reason: "probe_timeout" };
-    else cached = { available: false, reason: "permission_denied" };
+    const j = JSON.parse(err.stdout ?? "") as { error?: { message?: string; cause?: string } };
+    detail = j.error?.cause ?? j.error?.message ?? detail;
+  } catch {
+    /* JSON이 아니면 message 그대로 */
   }
-  return cached;
+  // 전체 디스크 접근 권한이 없으면 카톡 컨테이너를 못 읽는다(EPERM = "Operation not permitted")
+  const code = /not permitted|permission|denied|os error 1\b/i.test(detail) ? "lazykatok_permission" : "lazykatok_source_failed";
+  return Object.assign(new Error(detail), { code, detail: detail.slice(0, 300) });
+}
+
+// ── 자동 설치 ──
+let installing: Promise<{ installed: boolean; version: string; path: string }> | null = null;
+
+/** 동시에 여러 번 눌러도 한 번만 받는다 */
+export function installLazykatok() {
+  installing ??= doInstall().finally(() => {
+    installing = null;
+  });
+  return installing;
+}
+
+async function doInstall(): Promise<{ installed: boolean; version: string; path: string }> {
+  if (platformTag() !== "macos-arm64") throw Object.assign(new Error("not macos arm64"), { code: "not_macos_arm64" });
+  const cur = await probe();
+  if (cur.available && cur.bin) return { installed: false, version: LAZYKATOK_VERSION, path: cur.bin };
+
+  let buf: Buffer;
+  try {
+    const res = await fetch(RELEASE_URL, { signal: AbortSignal.timeout(TIMEOUT.download) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    buf = Buffer.from(await res.arrayBuffer());
+  } catch (e) {
+    throw Object.assign(new Error(`download failed: ${(e as Error).message}`), { code: "lazykatok_download_failed" });
+  }
+  const digest = createHash("sha256").update(buf).digest("hex");
+  if (digest !== RELEASE_SHA256) throw Object.assign(new Error(`sha256 ${digest}`), { code: "lazykatok_checksum_mismatch" });
+
+  const tmp = await mkdtemp(path.join(os.tmpdir(), "lazykatok-install-"));
+  try {
+    await writeFile(path.join(tmp, "release.tar.gz"), buf);
+    await run("tar", ["-xzf", "release.tar.gz", `${ASSET}/lazykatok`], { cwd: tmp });
+    await mkdir(TOOLS_BIN, { recursive: true });
+    const staged = `${LOCAL_BIN}.partial`;
+    await copyFile(path.join(tmp, ASSET, "lazykatok"), staged);
+    await chmod(staged, 0o755);
+    await rename(staged, LOCAL_BIN); // 다 받은 뒤에만 제자리에 둔다(0바이트 파일이 남지 않게)
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+
+  cached = null;
+  const after = await probe();
+  if (!after.available) throw Object.assign(new Error("installed binary did not start"), { code: "lazykatok_install_verify_failed" });
+  console.log(`[lazykatok] ${LAZYKATOK_VERSION} 설치 완료 → ${LOCAL_BIN}`);
+  return { installed: true, version: LAZYKATOK_VERSION, path: LOCAL_BIN };
+}
+
+/** 시스템 설정 > 전체 디스크 접근 권한 화면을 연다(권한은 사용자가 직접 켜야 한다) */
+export async function openPermissionSettings() {
+  await lk(["permissions", "macos", "--json"], TIMEOUT.doctor);
 }
 
 export interface Room {
   chat_id: string;
   chat_name: string;
-  messages: number;
+  messages: number | null; // source chats는 메시지 수를 주지 않는다
   last_at: string | null;
 }
 
@@ -48,19 +157,33 @@ export async function rooms(): Promise<{ rooms: Room[]; synced: boolean; took_ms
   const started = Date.now();
   let synced = true;
   try {
-    await run("lazykatok", ["sync", "--source", "macos", "--json"], { timeout: 8000 });
+    await lk(["sync", "--source", "macos", "--json"], TIMEOUT.sync);
   } catch {
     synced = false; // 아카이브로 계속
   }
-  const { stdout } = await run("lazykatok", ["source", "chats", "--source", "macos", "--json"], { timeout: 8000 });
-  const parsed = JSON.parse(stdout) as { chats?: { chat_id?: string; id?: string; name?: string; title?: string; messages?: number; last_at?: string }[] };
+  let stdout: string;
+  try {
+    ({ stdout } = await lk(["source", "chats", "--source", "macos", "--json"], TIMEOUT.chats));
+  } catch (e) {
+    throw sourceError(e);
+  }
+  // 출력은 배열 그대로다: [{chat_id, chat_name, chat_type, last_message_at}]
+  const parsed = JSON.parse(stdout) as unknown;
+  const list = (Array.isArray(parsed) ? parsed : ((parsed as { chats?: unknown[] }).chats ?? [])) as {
+    chat_id?: string;
+    chat_name?: string;
+    last_message_at?: string;
+  }[];
   return {
-    rooms: (parsed.chats ?? []).map((c) => ({
-      chat_id: String(c.chat_id ?? c.id ?? ""),
-      chat_name: c.name ?? c.title ?? "이름 없는 방",
-      messages: c.messages ?? 0,
-      last_at: c.last_at ?? null,
-    })),
+    rooms: list
+      .map((c) => ({
+        chat_id: String(c.chat_id ?? ""),
+        chat_name: c.chat_name || "이름 없는 방",
+        messages: null,
+        last_at: c.last_message_at ?? null,
+      }))
+      .filter((r) => r.chat_id)
+      .sort((a, b) => (b.last_at ?? "").localeCompare(a.last_at ?? "")),
     synced,
     took_ms: Date.now() - started,
   };
@@ -76,22 +199,28 @@ export function markdownToDemoTxt(md: string): string {
   return out.join("\n");
 }
 
-/** transcript(Markdown) → 데모 형식 .txt. 메시지 0건이면 lazykatok_empty_range. (macOS에서만 실행된다 — Windows에서는 검증 못 함) */
+/** transcript(Markdown) → 데모 형식 .txt. 메시지 0건이면 lazykatok_empty_range. (macOS에서만 실행된다) */
 export async function transcript(chatId: string, since: string): Promise<{ text: string; messages: number }> {
-  const { mkdtemp, readFile, rm } = await import("node:fs/promises");
-  const path = await import("node:path");
   const dir = await mkdtemp(path.join(os.tmpdir(), "katok-export-"));
   try {
     try {
-      await run("lazykatok", ["sync", "--source", "macos", "--json"], { timeout: 8000 });
+      await lk(["sync", "--source", "macos", "--json"], TIMEOUT.sync);
     } catch {
       /* 아카이브로 계속 */
     }
-    const { stdout } = await run("lazykatok", ["transcript", "--chat", chatId, "--since", since, "--out", dir, "--json"], { timeout: 8000 });
-    const parsed = JSON.parse(stdout) as { path?: string; files?: { path?: string }[]; error?: string };
-    const file = parsed.path ?? parsed.files?.[0]?.path;
-    if (!file) throw Object.assign(new Error("chat not found"), { code: "lazykatok_chat_not_found" });
-    const text = markdownToDemoTxt(await readFile(file, "utf8"));
+    let stdout: string;
+    try {
+      ({ stdout } = await lk(["transcript", "--chat", chatId, "--since", since, "--out", dir, "--json"], TIMEOUT.transcript));
+    } catch (e) {
+      throw sourceError(e);
+    }
+    // 기간 안에 메시지가 없으면 path:null, messages:0 (파일을 만들지 않는다)
+    const parsed = JSON.parse(stdout) as { path?: string | null; messages?: number };
+    if (!parsed.path) {
+      const code = parsed.messages === 0 ? "lazykatok_empty_range" : "lazykatok_chat_not_found";
+      throw Object.assign(new Error(code), { code });
+    }
+    const text = markdownToDemoTxt(await readFile(parsed.path, "utf8"));
     const messages = text ? text.split("\n").length : 0;
     if (messages === 0) throw Object.assign(new Error("empty"), { code: "lazykatok_empty_range" });
     return { text, messages };
