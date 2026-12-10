@@ -179,7 +179,10 @@ export async function registerRoutes(app: FastifyInstance) {
     const parsed = LazykatokImportInput.safeParse(req.body);
     if (!parsed.success || !SESSION_ID.test(parsed.data.session_id)) return badRequest(reply, "bad_request");
     const { session_id, chat_id } = parsed.data;
-    const since = parsed.data.since ?? new Date(Date.now() - 7 * 86_400_000).toISOString();
+    // 기간은 최대 30일(1·3·7·30일 중 고른다). 그보다 이르거나 이상한 값이면 30일로 자른다 — 너무 크면 가져오기·분석이 시간 초과
+    const floor = Date.now() - 30 * 86_400_000;
+    const asked = Date.parse(parsed.data.since ?? new Date(Date.now() - 7 * 86_400_000).toISOString());
+    const since = new Date(Number.isNaN(asked) ? floor : Math.max(asked, floor)).toISOString();
     try {
       const t = await transcript(chat_id, since, MAX_BODY_CHARS);
       await ensureSession(session_id);

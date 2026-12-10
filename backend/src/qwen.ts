@@ -255,21 +255,74 @@ function safeJson(raw: string): unknown {
   }
 }
 
-/** 0·1단계를 Qwen 1회로: 구조화 추출 → source_span 검증(실패 시 1회 재요청) → 코드 보정(guards). */
+// 긴 카톡을 한 번에 보내면 20초 안에 답이 안 온다 → 줄 단위로 나눠 병렬로 보내고 결과를 합친다.
+export const CHUNK_CHARS = 15_000;
+
+/** 줄 중간에서 자르지 않고 maxChars 이하 덩어리로 나눈다(한 줄이 더 길면 그 줄만 잘라 넣는다). */
+export function splitChunks(text: string, maxChars = CHUNK_CHARS): string[] {
+  if (text.length <= maxChars) return [text];
+  const out: string[] = [];
+  let cur = "";
+  for (const line of text.split("\n")) {
+    for (let i = 0; i < Math.max(line.length, 1); i += maxChars) {
+      const piece = line.slice(i, i + maxChars);
+      if (cur && cur.length + 1 + piece.length > maxChars) {
+        out.push(cur);
+        cur = piece;
+      } else cur = cur ? `${cur}\n${piece}` : piece;
+    }
+  }
+  if (cur.trim()) out.push(cur);
+  return out;
+}
+
+const informative = (v: unknown) => v !== null && v !== undefined && v !== "unknown";
+function firstInformative<T extends Record<string, unknown>>(objs: T[]): T {
+  const out = { ...objs[0] };
+  for (const k of Object.keys(out) as (keyof T)[]) out[k] = objs.map((o) => o[k]).find(informative) ?? objs[0][k];
+  return out;
+}
+
+/** 덩어리별 추출 결과 합치기: 배열은 중복 없이 합치고, 단일 값은 처음 나온 의미 있는 값(null·unknown 아님)을 쓴다. */
+export function mergeExtractions(list: Extraction[]): Extraction {
+  if (list.length === 1) return list[0];
+  const uniq = <T>(xs: T[], key: (x: T) => string) => [...new Map(xs.map((x) => [key(x), x])).values()];
+  const most = list.reduce((a, b) => (b.requests.length > a.requests.length ? b : a));
+  return {
+    verification_type: most.verification_type,
+    claimed_identity: firstInformative(list.map((e) => e.claimed_identity)),
+    requests: uniq(list.flatMap((e) => e.requests), (r) => `${r.action}|${r.source_span}`),
+    attendance: firstInformative(list.map((e) => e.attendance)),
+    pressure_tactics: [...new Set(list.flatMap((e) => e.pressure_tactics))],
+    channel_signals: firstInformative(list.map((e) => e.channel_signals)),
+    payee: firstInformative(list.map((e) => e.payee)),
+    provided_contacts: uniq(list.flatMap((e) => e.provided_contacts), (c) => `${c.kind}|${c.value}`),
+  };
+}
+
+/** 0·1단계: 구조화 추출(길면 나눠서 병렬) → source_span 검증(한 덩어리일 때만 1회 재요청) → 코드 보정(guards). */
 export async function extract(messages: Message[], text: string, timeoutMs = TIMEOUT): Promise<ExtractResult> {
   const warnings: string[] = [];
   const channel: Channel = messages[0]?.channel ?? "sms";
   if (normalize(text).length < 10) {
     return { extraction: ExtractionSchema.parse({ claimed_identity: {}, attendance: {}, channel_signals: {}, payee: {} }), valid: false, warnings: ["text_too_short"] };
   }
-  let ext = await extractOnce(channel, text, "", timeoutMs);
+  const chunks = splitChunks(text);
+  // ponytail: 덩어리 수만큼 동시에 호출한다(10만 자 → 7건). 429가 잦으면 동시 개수 제한을 둘 것.
+  const settled = await Promise.allSettled(chunks.map((c) => extractOnce(channel, c, "", timeoutMs)));
+  const ok = settled.flatMap((s) => (s.status === "fulfilled" ? [s.value] : []));
+  if (ok.length === 0) throw (settled[0] as PromiseRejectedResult).reason;
+  if (chunks.length > 1) warnings.push(`chunks:${chunks.length}`);
+  if (ok.length < chunks.length) warnings.push(`chunk_failed:${chunks.length - ok.length}`);
+  let ext = mergeExtractions(ok);
   const hadRequests = ext.requests.length > 0;
 
   const bad = [
     ...ext.requests.filter((r) => !spanOk(r.source_span, text)).map((r) => r.source_span),
     ...ext.provided_contacts.filter((c) => c.source_span && !spanOk(c.source_span, text)).map((c) => c.source_span),
   ];
-  if (bad.length > 0) {
+  // 여러 덩어리면 재요청하지 않는다(전체를 다시 보내면 또 시간 초과) — 아래에서 틀린 인용만 버린다
+  if (bad.length > 0 && chunks.length === 1) {
     try {
       const retry = await extractOnce(
         channel,
