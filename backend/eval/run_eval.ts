@@ -2,7 +2,7 @@
 //   npx tsx eval/run_eval.ts --mode qwen     --base-url http://localhost:8000 --out eval/results/qwen.jsonl
 //   npx tsx eval/run_eval.ts --mode qwen+rag --base-url http://localhost:8000 --out eval/results/qwen_rag.jsonl
 //   npx tsx eval/run_eval.ts --report        --out eval/results/report.md
-// 옵션: --only RED-01,AMB-01 (일부만) · --limit N
+// 옵션: --only RED-01,AMB-01 (일부만) · --limit N · --cases 다른.jsonl
 // 실패(타임아웃·500)는 predicted_label="ERROR"로 기록하고 계속 간다. 새 패키지 없음.
 import { mkdirSync, readFileSync, writeFileSync, appendFileSync, existsSync } from "node:fs";
 import path from "node:path";
@@ -38,7 +38,7 @@ const HERE = path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z
 const RESULTS = path.join(HERE, "results");
 
 function loadCases(): Case[] {
-  const rows = readFileSync(path.join(HERE, "eval_cases.jsonl"), "utf8")
+  const rows = readFileSync(arg("--cases") ?? path.join(HERE, "eval_cases.jsonl"), "utf8") // --cases: 다른 케이스 파일(QA용)
     .split("\n")
     .filter((l) => l.trim())
     .map((l) => JSON.parse(l) as Case);
