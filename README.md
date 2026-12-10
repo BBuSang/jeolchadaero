@@ -22,7 +22,7 @@
 
 | 구분 | 무엇 | 어디에 |
 |---|---|---|
-| **LLM** | **Qwen** (`qwen3.7-plus`, 한도 초과 시 `qwen3.8-flash` → `qwen3.8-max` 대체 · Alibaba Cloud DashScope OpenAI 호환 API) | 1단계 요구 행동 **구조화 추출**(JSON Schema 출력), 4단계 **근거 안에서만 설명** 작성 — `backend/src/qwen.ts` |
+| **LLM** | **Qwen** (`qwen4-max`, 한도 초과 시 `qwen3.8-max` → `qwen3.7-plus` 대체 · Alibaba Cloud DashScope OpenAI 호환 API) | 1단계 요구 행동 **구조화 추출**(JSON Schema 출력), 4단계 **근거 안에서만 설명** 작성 — `backend/src/qwen.ts` |
 | **검색** | **AutoRAG** (`@autorag/librarian` 2.16 — AutoRAG Lite 색인 + `autorag-mcp` MCP 서버) | 2단계 근거 검색, 업로드 파일 색인 — `backend/src/autorag.ts`, `backend/src/autoragMcp.ts` |
 | 판정 | 규칙 엔진 (`data/rules.yaml`, R1~R10 · A1~A6 · M1~M4 · U1·U2) | 3단계 — LLM이 판정하지 않고 규칙이 판정합니다 — `backend/src/rules.ts` |
 | 백엔드 | Node.js 24 · TypeScript · Fastify 5 · zod · SSE | `backend/` |
@@ -49,10 +49,10 @@ MCP(JSON-RPC over stdio)로 도구를 호출합니다. CLI는 MCP가 실패할 �
 분석 화면 왼쪽 아래 **「API 호출 기록」** 패널에 모든 호출이 실시간으로 쌓입니다(SSE `call` 이벤트).
 
 ```
-Qwen API  extract             qwen3.7-plus · format=json_schema · 토큰 812→164   3.21s
+Qwen API  extract             qwen4-max    · format=json_schema · 토큰 812→164   3.21s
 AutoRAG   MCP autorag.search  query="수사기관 안전계좌 이체 요구" → 6건            0.31s
 AutoRAG   MCP autorag.search  query="…"                                           0.28s
-Qwen API  explain             qwen3.7-plus · format=json_schema                   4.02s
+Qwen API  explain             qwen4-max    · format=json_schema                   4.02s
 ```
 
 - 각 줄을 누르면 **요청**(엔드포인트·모델·response_format·MCP 도구 이름·질의·topK)과 **응답 요약**(request_id·토큰 수·결과 수·상위 문서)이 펼쳐집니다.
@@ -99,8 +99,8 @@ npm run dev
 |---|---|
 | `QWEN_API_KEY` | **필수** DashScope 키 |
 | `QWEN_BASE_URL` | 기본 `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` |
-| `QWEN_MODEL` | 기본 `qwen3.7-plus` |
-| `QWEN_FALLBACK_MODELS` | 기본 `qwen3.8-flash,qwen3.8-max` — 한도 초과(429) 때 순서대로 대체 (해커톤 한도 확보 모델만) |
+| `QWEN_MODEL` | 기본 `qwen4-max` |
+| `QWEN_FALLBACK_MODELS` | 기본 `qwen3.8-max,qwen3.7-plus` — 한도 초과(429) 때 순서대로 대체 (해커톤 한도 확보 모델만) |
 | `AUTORAG_CLI` | (선택) `autorag` CLI 경로. 비우면 node 옆 전역 설치를 찾습니다 |
 | `AUTORAG_MCP_MODE` | (선택) `off`면 MCP 대신 CLI만 사용 |
 | `URL_CHECK_NETWORK` | (선택) `0`이면 링크 검사에서 네트워크(HEAD)를 쓰지 않습니다 |

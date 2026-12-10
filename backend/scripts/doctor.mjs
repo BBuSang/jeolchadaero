@@ -41,7 +41,7 @@ else {
 if (!existsSync(path.join(ROOT, ".env"))) bad("backend/.env 없음", "cp .env.example .env 후 QWEN_API_KEY 입력");
 else {
   env.QWEN_API_KEY ? ok("QWEN_API_KEY 설정됨") : bad("QWEN_API_KEY 비어 있음", "backend/.env에 키 입력");
-  const model = env.QWEN_MODEL || "qwen3.7-plus";
+  const model = env.QWEN_MODEL || "qwen4-max";
   ALLOWED.includes(model) ? ok(`QWEN_MODEL=${model} (한도 확보 모델)`) : warn(`QWEN_MODEL=${model} — 한도 확보 목록 밖. 몰리면 막힐 수 있음`);
   for (const m of (env.QWEN_FALLBACK_MODELS || "").split(",").map((x) => x.trim()).filter(Boolean))
     if (!ALLOWED.includes(m)) warn(`대체 모델 ${m} — 한도 확보 목록 밖`);

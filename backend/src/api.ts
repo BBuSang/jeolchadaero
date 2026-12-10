@@ -27,7 +27,7 @@ export async function registerRoutes(app: FastifyInstance) {
       autorag_mode: currentMode(),
       corpus_docs: await countCorpusDocs(),
       qwen: process.env.QWEN_API_KEY ? "configured" : "not_configured",
-      qwen_model: process.env.QWEN_MODEL ?? "qwen3.7-plus",
+      qwen_model: process.env.QWEN_MODEL || "qwen4-max",
       platform: platformTag(),
       lazykatok_available: lk.available,
       lazykatok_reason: lk.reason,

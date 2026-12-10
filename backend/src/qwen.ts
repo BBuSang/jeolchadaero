@@ -19,10 +19,10 @@ export interface ExtractResult {
   warnings: string[];
 }
 
-export const qwenModel = () => process.env.QWEN_MODEL || "qwen3.7-plus";
+export const qwenModel = () => process.env.QWEN_MODEL || "qwen4-max";
 // 해커톤에서 호출 한도를 늘려 둔 모델만 대체로 쓴다. 기본 모델이 429(한도 초과)면 순서대로 넘어간다.
 const fallbackModels = () =>
-  (process.env.QWEN_FALLBACK_MODELS ?? "qwen3.8-flash,qwen3.8-max")
+  (process.env.QWEN_FALLBACK_MODELS ?? "qwen3.8-max,qwen3.7-plus")
     .split(",")
     .map((x) => x.trim())
     .filter(Boolean);

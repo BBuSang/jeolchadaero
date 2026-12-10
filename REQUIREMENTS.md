@@ -52,8 +52,8 @@ cd frontend && npm install && cd ..
 |---|---|
 | `QWEN_API_KEY` | 팀 공용 DashScope 키 (**커밋 금지** — `.env`는 `.gitignore`에 있습니다. 키는 메신저로 따로 받으세요) |
 | `QWEN_BASE_URL` | `https://dashscope-intl.aliyuncs.com/compatible-mode/v1` (그대로) |
-| `QWEN_MODEL` | `qwen3.7-plus` (그대로) |
-| `QWEN_FALLBACK_MODELS` | `qwen3.8-flash,qwen3.8-max` — 기본 모델이 한도 초과(429)면 순서대로 넘어갑니다 |
+| `QWEN_MODEL` | `qwen4-max` (그대로) |
+| `QWEN_FALLBACK_MODELS` | `qwen3.8-max,qwen3.7-plus` — 기본 모델이 한도 초과(429)면 순서대로 넘어갑니다 |
 
 **사용 가능한 모델** — 해커톤에서 호출 한도를 늘려 둔 모델만 쓰세요. 그 밖의 모델은 사람이 몰리면 막힐 수 있습니다.
 
@@ -67,7 +67,7 @@ cd frontend && npm install && cd ..
 ```bash
 cd backend
 npm run doctor     # Node·AutoRAG·MCP·.env·모델·의존성 점검 (키 값은 출력하지 않음)
-npm run smoke      # Qwen 실제 호출 1회 → {"ok":true} … qwen3.7-plus
+npm run smoke      # Qwen 실제 호출 1회 → {"ok":true} … qwen4-max
 npm test           # 단위 테스트 53건
 ```
 
