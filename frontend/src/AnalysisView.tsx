@@ -1,5 +1,5 @@
 // 화면 2 — 분석 화면 (CLAUDE_3 3.0~3.7). 블록은 위에서 아래로만 늘어난다.
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CallPanel } from "./CallPanel.tsx";
 import { maskText } from "./masking.ts";
 import type { CallTrace, DontContact, Evidence, Message, UrlCheck } from "./types.ts";
@@ -107,7 +107,7 @@ function EvidencePanel({ evidence, index, onMove, searchOff }: { evidence: Evide
           {searchOff ? "근거 검색이 꺼져 있어 규칙만으로 판정했습니다." : evidence.length ? "번호를 누르면 근거 원문이 여기에 표시됩니다." : "판정의 근거가 여기에 표시됩니다."}
         </p>
       ) : (
-        <>
+        <div key={ev.e} className="appear">
           <div className="drawer-doc">{ev.doc}</div>
           {ev.section && <div className="drawer-section">{ev.section}</div>}
           {ev.method === "forced" && <span className="chip forced">규칙 출처</span>}
@@ -121,7 +121,7 @@ function EvidencePanel({ evidence, index, onMove, searchOff }: { evidence: Evide
               {ev.method && <span> · 검색 방식 {ev.method}</span>}
             </details>
           </div>
-        </>
+        </div>
       )}
     </section>
   );
@@ -143,7 +143,7 @@ function UrlLine({ uc }: { uc: UrlCheck }) {
   const unreachable = uc.findings.some((f) => f.code === "unreachable");
   const label = (f: { level: string; reasons: string[] }) => (f.level === "RED" ? "사칭 의심" : f.level === "AMBER" ? "확인 필요" : "공식 도메인");
   return (
-    <section className="card urlline">
+    <section className="card urlline appear">
       <div className="urlline-title">
         🔗 이 메시지의 링크 {groups.size}개 — 열지 않았습니다.{" "}
         {unreachable ? "응답을 받지 못해 주소만 대조했습니다." : skipped ? "주소만 대조했습니다." : ""}
@@ -213,6 +213,46 @@ export function AnalysisView({
     if (i >= 0) pick(i);
   };
   const idx = sel ?? (stream.evidence.length ? 0 : null);
+
+  // 진행 중인 단계(스켈레톤이 도는 곳)로 스크롤, 끝나면 할 일 카드로. 사용자가 직접 스크롤하면 이번 분석 동안은 따라가지 않는다
+  const runIdx = stream.steps.indexOf("run");
+  // 단계에서 쓴 모델: 그 단계 Qwen 호출 중 마지막 것(429로 대체 모델로 넘어가면 바뀐 이름이 보인다)
+  const modelOf = (op: string) => [...stream.calls].reverse().find((c) => c.kind === "qwen" && c.op.startsWith(op))?.request?.model as string | undefined;
+  const stepModel = [modelOf("extract"), undefined, undefined, modelOf("explain")];
+  const focusKey =
+    stream.phase === "done" ? "end"
+    : runIdx === 3 && v ? (label !== "UNDECIDABLE" ? "explain" : "verdict") // 판정 뒤 설명 스켈레톤은 배너 아래 카드에 있다
+    : runIdx >= 0 ? `step${runIdx}`
+    : null;
+  const userScrolled = useRef(false);
+  useEffect(() => {
+    if (stream.phase !== "running") return;
+    userScrolled.current = false;
+    const stop = () => (userScrolled.current = true);
+    const keys = (e: KeyboardEvent) => ["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(e.key) && stop();
+    window.addEventListener("wheel", stop, { passive: true });
+    window.addEventListener("touchmove", stop, { passive: true });
+    window.addEventListener("keydown", keys);
+    return () => {
+      window.removeEventListener("wheel", stop);
+      window.removeEventListener("touchmove", stop);
+      window.removeEventListener("keydown", keys);
+    };
+  }, [stream.phase]);
+  useEffect(() => {
+    if (!focusKey || userScrolled.current) return;
+    const el = document.querySelector(`[data-focus="${focusKey}"]`);
+    const smooth = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const behavior = smooth ? "smooth" : "auto";
+    if (focusKey === "end") {
+      // 다 나오면 페이지 맨 아래로
+      const t = window.setTimeout(() => window.scrollTo({ top: document.documentElement.scrollHeight, behavior }), 320);
+      return () => window.clearTimeout(t);
+    }
+    // 높이 전환·접기(--dur-base .25s)가 끝나 레이아웃이 멈춘 뒤의 위치로 간다. 먼저 가면 접히면서 지나친다
+    const t = window.setTimeout(() => el?.scrollIntoView({ behavior, block: "nearest" }), 320);
+    return () => window.clearTimeout(t);
+  }, [focusKey]);
   const selE = idx == null ? null : stream.evidence[idx]?.e;
   const pick = (i: number) => {
     setSel(i);
@@ -308,20 +348,25 @@ export function AnalysisView({
               )}
             </span>
           </header>
-          {folded ? (
-            <button className="tl-folded" onClick={() => setFolded(false)}>
+          {folded && (
+            <button className="tl-folded appear" onClick={() => setFolded(false)}>
               ✓ 4단계 · 근거 {stream.evidence.length}건 · {rules.length ? `규칙 ${rules.length}건` : "걸린 규칙 없음"} · {sec(stream.totalMs)} <u>펼치기</u>
             </button>
-          ) : (
+          )}
+          {/* React 18: inert="" 문자열로 넘겨야 켜진다 (19로 올리면 inert={folded}) */}
+          <div className={`fold ${folded ? "shut" : ""}`} {...(folded ? { inert: "" } : {})}>
+            <div>
+            <Grow>
             <ol className="steps">
               {STEPS.map((s, i) => (
-                <li key={s.name} className={`step st-${stream.steps[i]}`}>
+                <li key={s.name} className={`step st-${stream.steps[i]}`} data-focus={`step${i}`}>
                   <div className="step-row">
                     <span className="step-dot" />
                     <b>
                       {i + 1}. {s.name}
                     </b>
                     <span className="step-desc">{stream.steps[i] === "run" ? s.running : ""}</span>
+                    {stepModel[i] && <span className="step-model" title="이 단계에서 쓴 모델">{stepModel[i]}</span>}
                     <span className="step-right">{right(i)}</span>
                   </div>
                   <div className="step-body">
@@ -330,7 +375,7 @@ export function AnalysisView({
                         stream.requests.length ? (
                           <div className="chips">
                             {stream.requests.map((r, k) => (
-                              <span key={k} className="chip req">
+                              <span key={k} className="chip req appear" style={{ animationDelay: `${k * 60}ms` }}>
                                 {ACTION[r.action] ?? "기타 요구"}
                               </span>
                             ))}
@@ -346,8 +391,9 @@ export function AnalysisView({
                         {stream.evidence.length === 0 && stream.steps[1] === "run" && <Skeleton n={2} />}
                         <ul className="ev-list">
                           {stream.evidence.map((e, k) => (
-                            <li key={e.e}>
-                              <button type="button" className="ev-card appear" onClick={() => pick(k)}>
+                            // 위 카드 뒤에서 하나씩 내려온다: 먼저 온 카드가 위(z-index 큼)
+                            <li key={e.e} className="ev-drop" style={{ zIndex: stream.evidence.length - k, animationDelay: `${Math.min(k, 8) * 90}ms` }}>
+                              <button type="button" className="ev-card" onClick={() => pick(k)}>
                                 <span className={`ecite ${k === idx ? "on" : ""}`}>{e.e}</span>
                                 <span className="ev-doc">{e.doc}</span>
                                 {e.section && <span className="ev-sec">{e.section}</span>}
@@ -372,7 +418,9 @@ export function AnalysisView({
                 </li>
               ))}
             </ol>
-          )}
+            </Grow>
+            </div>
+          </div>
           {errText && <p className="err-line">⚠ {errText}</p>}
           {stream.phase === "done" && !card && (
             <div className="left-actions err-actions">
@@ -388,7 +436,7 @@ export function AnalysisView({
 
         {/* ③ 판정 배너 */}
         {v && (
-          <section className={`card banner lbl-${label} appear`}>
+          <section className={`card banner lbl-${label} banner-in`} data-focus="verdict">
             <div className="badge-row">
               <span className={`badge lbl-${label}`}>{BADGE[label!]}</span>
               <h2>{v.verdict.headline}</h2>
@@ -423,7 +471,7 @@ export function AnalysisView({
 
         {/* ⑦ 이렇게 확인하세요 — 할 일이 설명보다 먼저 */}
         {card && (
-          <section className="card nextcard appear">
+          <section className="card nextcard appear" style={{ animationDelay: "80ms" }}>
             <h3>이렇게 확인하세요</h3>
             <ol className="next">
               {(card.next_steps ?? []).map((s, k) => (
@@ -435,7 +483,7 @@ export function AnalysisView({
 
         {/* ④ 설명 — 할 일 다음, 궁금한 사람만 읽는다 */}
         {v && label !== "UNDECIDABLE" && (
-          <section className="card">
+          <section className="card" data-focus="explain">
             <h3>왜 이렇게 봤나요</h3>
             {!card ? (
               stream.steps[3] === "run" ? <Skeleton n={3} /> : <p className="muted small">설명을 기다리는 중</p>
@@ -513,7 +561,7 @@ export function AnalysisView({
 
 function DontContactBox({ items }: { items: DontContact[] }) {
   return (
-    <section className="card warnbox appear">
+    <section className="card warnbox appear" style={{ animationDelay: "80ms" }}>
       <h3>⚠ 이 번호로는 확인하지 마세요</h3>
       <ul>
         {items.map((d) => (
@@ -526,6 +574,23 @@ function DontContactBox({ items }: { items: DontContact[] }) {
         확인은 직접 거세요: <a href="tel:112">112</a>(경찰) · <a href="tel:1394">1394</a>(경찰청 통합대응단) · <a href="tel:1332">1332</a>(금융감독원)
       </p>
     </section>
+  );
+}
+
+// 내용 높이를 재서 그 값으로 height를 옮긴다 — auto→auto는 CSS만으로 transition이 안 된다
+function Grow({ children }: { children: ReactNode }) {
+  const inner = useRef<HTMLDivElement>(null);
+  const [h, setH] = useState<number>();
+  useLayoutEffect(() => {
+    const el = inner.current!;
+    const ro = new ResizeObserver(() => setH(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  return (
+    <div className="grow" style={{ height: h }}>
+      <div ref={inner}>{children}</div>
+    </div>
   );
 }
 

@@ -1,29 +1,12 @@
 // 화면 1 — 입력 (CLAUDE_3 2장) + 화면 전환. 라우터 없이 view 상태로 바꾼다.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { api, ApiError } from "./api.ts";
 import { AnalysisView } from "./AnalysisView.tsx";
 import { CallPanel } from "./CallPanel.tsx";
 import { LazykatokPanel } from "./LazykatokPanel.tsx";
 import type { CallTrace, Channel, Health, Message, UploadChip } from "./types.ts";
 import { useAnalysis } from "./useAnalysis.ts";
-
-const EXAMPLES: { label: string; channel: Channel; text: string }[] = [
-  {
-    label: "🔴 사기 예시",
-    channel: "sms",
-    text: "[공소청] 윤서진씨 본인 확인 요청. 귀하 명의 계좌가 성범죄 사건에 이용되어 구속영장이 발부되었습니다. 구속을 피하시려면 오늘 15시까지 안전계좌로 보유자금을 이체하셔야 합니다. 이 사실은 가족에게도 알리지 마십시오. 담당 이○○ 수사관 010-0110-4411",
-  },
-  {
-    label: "🟡 애매 예시",
-    channel: "sms",
-    text: "안녕하세요, 의정부경찰서 지능범죄수사팀입니다. 귀하가 사기 사건 피의자로 입건되어 출석이 필요합니다. 다음 주 화요일 오전 10시까지 의정부경찰서로 나오시기 바랍니다. 담당 010-0110-3322",
-  },
-  {
-    label: "⚪ 정상 예시",
-    channel: "kakao",
-    text: "20만원만 잠깐 빌려줄 수 있어? 다음 주 월요일에 바로 줄게. 우리은행 1002-000-000202 내 계좌야. 금요일까지는 괜찮아?",
-  },
-];
 
 const CHANNELS: { v: Channel; t: string }[] = [
   { v: "sms", t: "문자" },
@@ -145,23 +128,29 @@ export default function App() {
   const fileIds = uploads.filter((u) => u.file_id).map((u) => u.file_id!);
   const canAnalyze = !!health && (messages.length > 0 || fileIds.length > 0) && state.phase !== "running";
 
+  // 화면 전환은 View Transitions로 크로스페이드. 미지원 브라우저는 즉시 바뀐다.
+  const go = (v: "input" | "analysis") => {
+    if (!document.startViewTransition) return setView(v);
+    document.startViewTransition(() => flushSync(() => setView(v)));
+  };
+
   const analyze = () => {
     if (!canAnalyze) return;
     setSent({ messages, files: uploads.filter((u) => u.file_id).map((u) => u.filename) });
-    setView("analysis");
+    go("analysis");
     void start(ensureSession(), messages, fileIds); // 이번에 올린 파일만 attachments로
   };
 
   const editMessage = () => {
     reset(); // 분석 중이면 스트림을 끊어 취소
-    setView("input");
+    go("input");
   };
 
   const newAnalysis = () => {
     reset();
     setUploads([]);
     setRows([{ channel: "sms", text: "" }]);
-    setView("input"); // 세션은 유지(연속 시연)
+    go("input"); // 세션은 유지(연속 시연)
   };
 
   const autoragOn = health?.autorag_mode === "mcp" || health?.autorag_mode === "cli";
@@ -236,7 +225,7 @@ export default function App() {
           {/* 항상 렌더: 비어 있다가 바뀌어야 화면 낭독기가 읽는다 */}
           <div className="chips upload-chips" aria-live="polite">
             {uploads.map((u) => (
-              <span key={u.key} className={`chip file ${u.error ? "bad" : ""}`}>
+              <span key={u.key} className={`chip file appear ${u.error ? "bad" : ""}`}>
                 📎 {u.filename} ·{" "}
                 {u.error
                   ? `${u.error} — 본문만으로 분석할 수 있습니다`
@@ -265,7 +254,7 @@ export default function App() {
             }}
           >
             {rows.map((r, i) => (
-              <div key={i} className="crow">
+              <div key={i} className="crow appear">
                 <textarea
                   value={r.text}
                   placeholder={i === 0 ? "받은 문자·카톡·메일 내용을 붙여 넣으세요. .txt·.eml 파일은 여기로 끌어다 놓아도 됩니다." : "이어서 받은 메시지"}
@@ -331,24 +320,7 @@ export default function App() {
             {!health ? "서버 연결을 기다리는 중입니다." : "메시지를 붙여 넣거나 파일을 올리면 분석할 수 있습니다."}
           </p>
 
-          <div className="tryit">
-            <span className="tryit-label">직접 해보기</span>
-            {EXAMPLES.map((ex) => (
-              <button key={ex.label} className="btn ex" aria-label={ex.label.replace(/^\S+\s/, "")} onClick={() => {
-                  if (rows.some((r) => r.text.trim()) && !window.confirm("입력한 메시지를 예시로 바꿀까요?")) return;
-                  setRows([{ channel: ex.channel, text: ex.text }]);
-                }}>
-                {ex.label}
-              </button>
-            ))}
-          </div>
-
-          <p className="safety">지금 상대와 통화 중이라면, 먼저 끊고 확인하세요.</p>
-          <p className="pii">계좌번호·주민등록번호는 가려서 보여 주고 저장하지 않습니다. 올린 대화는 이 창을 닫으면 지웁니다.</p>
-
           <footer className="muted small footnote">
-            예시 문장과 데모 파일은 모두 합성 데이터입니다. 이 서비스는 외부 기관으로 아무것도 자동 전송하지 않습니다.
-            <br />
             TypeScript · Fastify · AutoRAG Lite · Qwen
           </footer>
         </main>

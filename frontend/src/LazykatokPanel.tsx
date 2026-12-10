@@ -268,7 +268,7 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
             </div>
             <p>
               {step === "importing"
-                ? "대화를 불러오는 중…"
+                ? <><span className="lk-spinner sm" aria-hidden />대화를 불러오는 중…</>
                 : hasSince(picked, sinceOf(RANGES[RANGES.length - 1].days))
                   ? "어느 기간의 대화를 불러올까요? 기간이 짧을수록 빨리 분석합니다."
                   : "최근 30일 동안 대화가 없어 불러올 수 없습니다."}
@@ -394,7 +394,9 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
                   ✕
                 </button>
               </header>
-              {body}
+              <div key={step} className="lk-step appear">
+                {body}
+              </div>
               {msg && step !== "permission" && (
                 <p className="lk-msg" role="alert">
                   {msg}
