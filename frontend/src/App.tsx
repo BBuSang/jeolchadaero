@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "./api.ts";
 import { AnalysisView } from "./AnalysisView.tsx";
 import { CallPanel } from "./CallPanel.tsx";
+import { LazykatokPanel } from "./LazykatokPanel.tsx";
 import type { CallTrace, Channel, Health, Message, UploadChip } from "./types.ts";
 import { useAnalysis } from "./useAnalysis.ts";
 
@@ -118,14 +119,6 @@ export default function App() {
   }, [checkHealth]);
 
   const device = useMemo(deviceKind, []);
-  const lkEnabled = device === "mac" && health?.lazykatok_available === true && health.platform === "macos-arm64";
-  const lkHint = !health
-    ? "백엔드 연결 안 됨"
-    : device !== "mac"
-      ? "Apple Silicon Mac 전용 기능입니다. 텍스트 붙여넣기나 파일 업로드를 이용해 주세요."
-      : !lkEnabled
-        ? "이 Mac에서는 lazykatok을 쓸 수 없습니다(미설치 또는 권한 없음). 파일 업로드를 이용해 주세요."
-        : null;
 
   const upload = async (files: FileList | null) => {
     if (!files) return;
@@ -288,16 +281,13 @@ export default function App() {
               </div>
             )}
 
-            <div className="lk">
-              <button className="btn" disabled={!lkEnabled} title={lkHint ?? ""}>
-                카톡 방 불러오기 (lazykatok)
-              </button>
-              {lkHint && (
-                <p className="hint" role="note">
-                  {lkHint}
-                </p>
-              )}
-            </div>
+            <LazykatokPanel
+              health={health}
+              isMac={device === "mac"}
+              ensureSession={ensureSession}
+              onHealth={() => void api.health().then(setHealth).catch(() => {})}
+              onImported={(chip) => setUploads((u) => [...u, chip])}
+            />
 
             <p className="pii">
               계좌번호·주민등록번호는 화면에 마스킹되어 표시되며, 서버에 저장하지 않습니다. 업로드한 대화는 이 세션이 끝나면 삭제됩니다.

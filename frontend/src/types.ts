@@ -125,8 +125,19 @@ export interface Health {
   platform: string;
   lazykatok_available: boolean;
   lazykatok_reason?: string;
+  lazykatok_installable?: boolean;
+  lazykatok_version?: string;
   qwen?: string;
   qwen_model?: string;
+}
+
+export interface LkRoom {
+  chat_id: string;
+  chat_name: string;
+  chat_type: "direct" | "group";
+  last_message: string | null;
+  messages: number | null;
+  last_at: string | null;
 }
 
 export interface UploadChip {
