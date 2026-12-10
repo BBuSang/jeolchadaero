@@ -132,3 +132,29 @@ test("규칙을 설명하는 문장(인증번호|OTP… 불러|알려 주세요)
 test("실제 요구 '인증번호 불러 주세요'는 그대로 보완한다(RED-37)", () => {
   assert.deepEqual(actions(guardExtraction(ext(), "고객님 확인을 위해 문자로 받은 인증번호 불러 주세요.", "sms").ext), ["credential_share"]);
 });
+
+test("[12/10 팀 QA P0-1] '회신하세요·회신해 주세요·보내세요'도 인증번호 요구로 남긴다", () => {
+  for (const text of [
+    "[금융감독원] 피해 신고 해제를 위해 방금 발송된 인증번호와 OTP 6자리를 이 번호로 회신하세요.",
+    "[사내 IT지원팀] 사내 계정 비밀번호와 OTP 번호를 이 메일에 회신해 주세요.",
+    "인증번호 6자리 보내세요",
+  ]) {
+    const ext = ExtractionSchema.parse({ claimed_identity: {}, attendance: {}, channel_signals: {}, payee: {}, requests: [{ action: "credential_share", source_span: "인증번호" }] });
+    const g = guardExtraction(ext, text, "sms");
+    assert.ok(g.ext.requests.some((r) => r.action === "credential_share"), text);
+  }
+});
+
+test("[12/10 팀 QA] 문자 + 미끼 단어 + 처음 보는 링크면 '누르세요'가 없어도 link_access, 카톡은 그대로", () => {
+  const text = "[부고] 저희 아버님께서 별세하셨기에 삼가 알려드립니다. 장례식장 안내 https://bugo-notice.example/v";
+  const mk = () => ExtractionSchema.parse({ claimed_identity: {}, attendance: {}, channel_signals: {}, payee: {}, requests: [] });
+  assert.ok(guardExtraction(mk(), text, "sms").ext.requests.some((r) => r.action === "link_access"));
+  assert.ok(!guardExtraction(mk(), text, "kakao").ext.requests.some((r) => r.action === "link_access"));
+  assert.ok(!guardExtraction(mk(), "[부고] 장례식장 안내 https://www.naver.com/x", "sms").ext.requests.some((r) => r.action === "link_access"));
+});
+
+test("[12/10 팀 QA QA-198] 분실물 수령 안내는 출석요구로 보지 않는다", () => {
+  const text = "○○경찰서입니다. 분실하신 지갑이 습득되어 보관 중입니다. 신분증 지참 후 경찰서 민원실로 방문해 주세요.";
+  const ext = ExtractionSchema.parse({ claimed_identity: { org_type: "police" }, attendance: { requested: true, method: "sms" }, channel_signals: {}, payee: {}, requests: [{ action: "visit_place", source_span: "방문해 주세요" }] });
+  assert.equal(guardExtraction(ext, text, "sms").ext.attendance.requested, false);
+});

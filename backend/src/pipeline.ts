@@ -82,7 +82,7 @@ const BASE_STEPS: Record<Label, string[]> = {
     "확인이 끝나기 전에는 송금·앱 설치·개인정보 제공을 미루세요.",
     "판단이 어려우면 112 · 1394 · 1332로 문의하세요.",
   ],
-  NORMAL: ["이 결과는 안전을 보증하지 않습니다. 이상하면 공식 번호(112 · 1394 · 1332)로 확인하세요."],
+  NORMAL: ["이상하면 상대가 알려준 번호가 아니라 공식 번호(112 · 1394 · 1332)로 확인하세요."],
   UNDECIDABLE: ["요구 내용이 드러나는 메시지 전체를 넣어 다시 분석하거나, 112 · 1394 · 1332 · 118로 직접 확인하세요."],
 };
 
@@ -279,7 +279,9 @@ async function pipeline(
       warnings.push("url_check_error");
     }
   }
-  triggered = evaluate(extraction, text, evidence, urlReport);
+  // 카톡만 온 대화는 친구·팀 링크가 흔하다 — 문자·메일이 하나라도 있으면 '모르는 발신' 맥락으로 본다
+  const channel = messages.length > 0 && messages.every((m) => m.channel === "kakao") ? "kakao" : messages.some((m) => m.channel === "email") ? "email" : "sms";
+  triggered = evaluate(extraction, text, evidence, urlReport, channel);
   label = verdictOf(triggered, extraction, valid, urlReport);
 
   // 1.5 근거 강제 포함 — 발동 규칙마다 출처 절이 evidence에 있어야 한다. skip_autorag(평가 단독 모드)면 끈다.

@@ -69,7 +69,7 @@ rules:
       action_any: [fund_transfer]
       claimed_org_any: [prosecution, police, fss, court, gov, bank, card]
       any_of:
-        - detail_contains_any: ["안전계좌", "보호계좌", "공증계좌", "선입금", "보증금", "공탁금", "대출금 상환", "기존 대출", "지급정지 해제", "보호 조치", "안전 보안", "지정 계좌"]
+        - detail_contains_any: ["안전계좌", "보호계좌", "공증계좌", "선입금", "보증금", "공탁금", "대출금 상환", "기존 대출", "지급정지 해제", "보호 조치", "안전 보안", "지정 계좌", "직원 계좌", "담당자 명의", "업체 계좌", "지갑 주소", "보호용 지갑", "코인", "가상자산", "USDT", "테더", "비트코인"]
         - payee_holder_differs_from_claim: true
     because: "수사기관·금융기관·금융회사는 자금 이체나 금융정보를 요구하지 않는다."
     citation:
@@ -143,10 +143,10 @@ rules:
     level_origin: "RED (금감원 보이스피싱지킴이 '100% 보이스피싱' + 10계명 ❺, 2026-12-07 추가)"
     title: "대출 진행 명목의 수수료·인지세·보증금 선입금 요구"
     when:
-      action_any: [fund_transfer]
+      action_any: [fund_transfer, gift_card]
       detail_contains_any: ["대출"]
       any_of:
-        - text_contains_any: ["인지세", "수수료", "보증금", "공탁금", "보험료", "예탁금", "처리비용", "선입금", "작업비", "전산 비용", "신용점수", "신용 점수"]
+        - text_contains_any: ["인지세", "수수료", "보증금", "공탁금", "보험료", "예탁금", "처리비용", "선입금", "작업비", "전산 비용", "신용점수", "신용 점수", "담보", "거래 실적", "거래실적", "한도"]
     because: "금융회사는 어떠한 명목으로도 선입금을 요구하지 않고, 대출 중개인은 수수료를 받을 수 없다."
     citation:
       doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"
@@ -154,6 +154,38 @@ rules:
       quote: "전화·문자로 대출을 권유하고 처리비용을 요구하면, 100% 보이스피싱"
       quote_note: "보조 근거: 10계명 ❺ '금융회사는 어떠한 명목으로도 선입금을 요구하지 않으므로', 대부업법 제11조의2 제2항(중개수수료 수취 금지)."
       url: "https://law.fss.or.kr/fss/vstop/PO-vstop.jsp"
+
+  - id: R11
+    level: RED
+    level_origin: "RED (정책브리핑 신종피싱 카드뉴스 '100% 팀미션사기', 2026-12-10 팀 QA로 추가)"
+    title: "부업·미션 참여를 이유로 한 입금 요구(팀미션)"
+    when:
+      action_any: [fund_transfer]
+      text_contains_any: ["미션", "부업", "알바", "아르바이트", "체험단", "재택", "좋아요", "리뷰 작업", "참여금", "충전금"]
+      any_of:
+        - text_contains_any: ["참여금", "참여비", "충전금", "보증금", "입금하시면", "입금하면", "보상금", "단계", "VIP", "레벨", "등급"]
+    because: "부업·아르바이트를 내세우며 미션 수행을 위해 먼저 돈을 넣으라는 요구는 팀미션 사기다. 정상 일자리는 일하는 사람에게 돈을 받지 않는다."
+    citation:
+      doc: "경찰청_KISA_신종피싱_스미싱_2026.md"
+      section: "2. 팀미션 부업 사기 — 공식 문구"
+      quote: "고수익 아르바이트·부업을 내세우며 미션수행을 위한 입금 요구는 100% 팀미션사기입니다."
+      url: "https://www.korea.kr/multi/visualNewsView.do?newsId=148969916"
+
+  - id: R12
+    level: RED
+    level_origin: "RED (정책브리핑 신종피싱 카드뉴스 '세금 정산 등의 핑계로 입금 요구', 2026-12-10 팀 QA로 추가)"
+    title: "수익금·보상금을 받으려면 세금·수수료를 먼저 내라는 요구"
+    when:
+      action_any: [fund_transfer, gift_card]
+      text_contains_any: ["출금", "수익금", "당첨금", "보상금", "환급금", "지급", "인출"]
+      any_of:
+        - text_contains_any: ["세금", "수수료", "보증금", "정산", "선입금", "먼저 입금", "먼저 보내", "% 를", "%를", "인증금", "해제금", "활성화"]
+    because: "받을 돈이 있다면서 그 전에 세금·수수료·보증금을 먼저 입금하라는 것은 사기의 전형이다. 정상 금융사는 지급액에서 공제한다."
+    citation:
+      doc: "경찰청_KISA_신종피싱_스미싱_2026.md"
+      section: "2. 팀미션 부업 사기 — 공식 문구"
+      quote: "미션실패 등으로 피해보상금 명목의 입금을 강제하거나 수수료 납부, 세금 정산 등의 핑계로 입금을 요구하면"
+      url: "https://www.korea.kr/multi/visualNewsView.do?newsId=148969916"
 
   - id: A1
     level: AMBER
@@ -252,6 +284,34 @@ rules:
       quote_note: "원문은 '…공식 계좌를 이용하므로, 생소한 법인 계좌 등으로 입금을 요구받으면 즉시 중단하고 해당 금융회사의 공식 앱 또는 고객센터를 통해 대출 절차의 진위 여부를 확인해야 한다'로 이어진다."
       url: "https://www.fsc.go.kr/po010101/86250"
 
+  - id: A7
+    level: AMBER
+    level_origin: "AMBER (금감원 소비자경보 2026-8호 '고수익? 원금 보장? 그런 투자 없다', 2026-12-10 팀 QA로 추가)"
+    title: "원금 보장·고수익을 내세운 투자금 입금 요구"
+    when:
+      action_any: [fund_transfer]
+      text_contains_any: ["원금 보장", "원금보장", "수익 보장", "수익보장", "무조건 수익", "수익률", "고수익", "상장 시", "상장되면", "상장 확정", "10배", "리딩", "VIP방", "월 20%", "일 3%", "금전운", "투자 모임", "비상장"]
+    because: "고수익이면서 원금이 보장되는 투자는 없다. 메시지로 투자금 입금을 권하면 금융감독원 '금융소비자 정보포털 파인'에서 제도권 금융회사인지 먼저 확인해야 한다."
+    citation:
+      doc: "금감원_소비자경보_2026_추가수법.md"
+      section: "7. 원금보장·고수익 유사수신 — 공식 문구"
+      quote: "고수익? 원금 보장? 그런 투자 없다!"
+      url: "https://www.fss.or.kr/fss/bbs/B0000175/view.do?nttId=214014&menuNo=200204"
+
+  - id: A8
+    level: AMBER
+    level_origin: "AMBER (금감원 소비자경보 2026-10호 '코인 전송 요구 … 절대 거래에 응하지 마세요', 2026-12-10 팀 QA로 추가)"
+    title: "코인(가상자산) 전송·지갑 이전 요구"
+    when:
+      action_any: [fund_transfer]
+      text_contains_any: ["코인", "가상자산", "비트코인", "BTC", "USDT", "테더", "이더리움", "지갑 주소", "지갑으로", "브릿지", "거래소"]
+    because: "상대가 코인을 특정 지갑·거래소로 보내라고 하면 되돌릴 수 없다. 통신사기피해환급법은 가상자산을 이전하게 하는 것도 송금과 같은 전기통신금융사기로 본다."
+    citation:
+      doc: "금감원_소비자경보_2026_신종수법.md"
+      section: "7. 대부업체 사칭 사기 메일 — 공식 문구"
+      quote: "대부업체로부터 채무면제를 빙자하여 코인 전송을 요구하는 이메일을 받은 경우 절대 거래에 응하지 마세요!"
+      url: "https://www.fss.or.kr/fss/bbs/B0000175/view.do?nttId=216588&menuNo=200204"
+
   - id: M1
     level: AMBER
     level_origin: "AMBER (공식 문구가 '의심' 수준)"
@@ -271,10 +331,14 @@ rules:
     title: "금전 요구 + 타인 명의 계좌"
     when:
       action_any: [fund_transfer]
-      payee_present: true
       any_of:
-        - text_contains_any: ["선배", "타인", "다른 사람", "대출 담당", "부동산", "업체", "직원", "제 계좌가 아니", "내 계좌가 아니"]
-        - payee_holder_differs_from_claim: true
+        - payee_present: true
+          text_contains_any: ["선배", "타인", "다른 사람", "대출 담당", "부동산", "업체", "직원", "제 계좌가 아니", "내 계좌가 아니"]
+        - payee_present: true
+          payee_holder_differs_from_claim: true
+        # [12/10 팀 QA P0-2] 계좌번호는 다음 메시지로 오는 경우가 많다 — "집주인·친구·와이프 계좌로"만으로도 본다(QA-063·069·073·079·136)
+        - text_matches_any: ["(친구|집주인|와이프|아내|남편|딜러|사장님|수리점|업체|직원|선배|후배|지인|거래처|담당자|판매자|동생|누나|언니|형님|삼촌|이모|고모)\\s*(의\\s*)?(명의\\s*)?(계좌|통장)"]
+        - text_matches_any: ["(제|내)\\s*(계좌|통장)[이가은는]?\\s*(압류|정지|막혀|막혔|묶여|안\\s*돼|안\\s*되)"]
     because: "본인이 아닌 다른 사람의 계좌로 송금을 요청하는 것은 메신저 피싱의 전형적인 수법이다."
     citation:
       doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"

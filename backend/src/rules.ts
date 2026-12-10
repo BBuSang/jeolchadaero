@@ -1,5 +1,5 @@
 // src/rules.ts — 규칙 엔진. 라벨은 여기서만 정한다(모델은 판정하지 않는다 — CLAUDE_2 0장 원칙 5).
-// data/rules.yaml을 읽어 R1~R10·A1~A6·M1~M4를 순서대로 평가하고, U1·U2(링크 검사)는 맨 뒤에 붙인다.
+// data/rules.yaml을 읽어 R1~R12·A1~A8·M1~M4를 순서대로 평가하고, U1·U2(링크 검사)는 맨 뒤에 붙인다.
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { load } from "js-yaml";
@@ -102,6 +102,8 @@ function check(key: string, val: unknown, c: Ctx): boolean {
     }
     case "text_contains_any":
       return list.some((k) => lower.includes(k.toLowerCase()));
+    case "text_matches_any": // 정규식(문장 형태가 중요한 조건 — 예: "집주인 계좌로")
+      return list.some((k) => new RegExp(k).test(text));
     case "org_name_matches":
       return Boolean(ext.claimed_identity.org_name_raw && new RegExp(String(val)).test(ext.claimed_identity.org_name_raw));
     case "channel_cannot_call":
@@ -159,7 +161,9 @@ const ORG_IMPERSONATION = new Set(["prosecution", "police", "fss", "bank", "card
 const LINK_GATED = new Set(["R1", "R4"]);
 
 /** 링크·앱 설치 요구를 위험하게 만드는 '함께 있는 사기 신호'. 친구가 보낸 링크와 사칭 문자를 가른다. */
-export function suspiciousContext(ext: Extraction, triggered: TriggeredRule[]): boolean {
+export function suspiciousContext(ext: Extraction, triggered: TriggeredRule[], unsolicited = false): boolean {
+  // [12/10 팀 QA] 문자·메일로 온 '처음 보는 링크'는 그 자체가 스미싱 전형이다. 카톡(친구·팀 대화)만 다른 신호를 더 요구한다.
+  if (unsolicited) return true;
   if (ORG_IMPERSONATION.has(ext.claimed_identity.org_type)) return true;
   if (ext.channel_signals.new_number === true || ext.channel_signals.cannot_call === true) return true;
   if (ext.pressure_tactics.some((p) => p === "threat_of_penalty" || p === "secrecy" || p === "isolation")) return true;
@@ -190,7 +194,7 @@ export function urlRules(report: UrlReport | null | undefined, context = true): 
 }
 
 // ── 공개 함수 (CLAUDE_1 3장 시그니처) ──────────────────────────────────────
-export function evaluate(ext: Extraction, text: string, evidence: SearchResult[] = [], urlReport: UrlReport | null = null): TriggeredRule[] {
+export function evaluate(ext: Extraction, text: string, evidence: SearchResult[] = [], urlReport: UrlReport | null = null, channel: "sms" | "kakao" | "email" = "sms"): TriggeredRule[] {
   const c: Ctx = { ext, text, lower: text.toLowerCase(), evidence };
   const triggered: TriggeredRule[] = [];
   for (const r of rules()) {
@@ -201,13 +205,16 @@ export function evaluate(ext: Extraction, text: string, evidence: SearchResult[]
   // [12/10 단톡방 오탐] 링크 접속(R4)·앱 설치(R1) 요구는 그 자체로는 친구·행사 안내에도 흔하다.
   // 위험한 링크(단축 URL·사칭 도메인·설치 파일 등)이거나 사칭·압박 같은 다른 사기 신호가 함께 있을 때만 남긴다.
   // 앱 삭제·원격제어 요구는 그대로 R1이다.
-  const context = suspiciousContext(ext, triggered);
+  // 문자·메일 + 링크 접속 요구가 있을 때만 "모르는 발신" 맥락으로 본다(그냥 홈페이지 주소만 적힌 안내는 제외, NOR-36)
+  const context = suspiciousContext(ext, triggered, channel !== "kakao" && ext.requests.some((q) => q.action === "link_access"));
+  // 앱 설치(R1)는 문자·메일이라는 이유만으로 살리지 않는다 — 회사 공지 "V3 설치" 같은 정상 안내가 많다(12/10 QA QN-10)
+  const appContext = suspiciousContext(ext, triggered);
   const risky = riskyUrlHits(urlReport).length > 0;
   const hardR1 = ext.requests.some((q) => q.action === "app_delete" || q.action === "remote_control") || /\.apk\b|원격|팀뷰어|애니데스크|anydesk|teamviewer/i.test(text);
   for (let i = triggered.length - 1; i >= 0; i--) {
     const t = triggered[i];
     if (t.id === "R4" && !context && !risky) triggered.splice(i, 1);
-    else if (t.id === "R1" && !hardR1 && !context && !risky) triggered.splice(i, 1);
+    else if (t.id === "R1" && !hardR1 && !appContext && !risky) triggered.splice(i, 1);
   }
   // R4가 이미 걸렸고 링크 검사 결과가 있으면 because에 링크 정보를 덧붙인다(R4를 새로 만들지 않는다).
   const r4 = triggered.find((t) => t.id === "R4");
@@ -251,7 +258,8 @@ export const HEADLINES: Record<Label, string> = {
 };
 
 export function summaryOf(label: Label, triggered: TriggeredRule[]): string {
-  if (label === "NORMAL") return "지금까지 확인된 위험 신호는 없습니다. 다만 이 결과는 안전을 보증하지 않습니다.";
+  // [12/10 QA] 제목과 같은 문장·면책 문구가 화면에 세 번 반복돼서 요약은 무엇을 봤는지만 말한다(면책은 화면 안내 한 곳).
+  if (label === "NORMAL") return "상대가 요구하는 행동 중 공식 절차와 어긋나는 것을 찾지 못했습니다.";
   if (label === "UNDECIDABLE") return "상대가 무엇을 요구하는지 확인할 수 없어 판정을 내리지 않았습니다.";
   const top = triggered.filter((t) => t.level === label).slice(0, 2).map((t) => t.title);
   const rest = triggered.length - top.length;

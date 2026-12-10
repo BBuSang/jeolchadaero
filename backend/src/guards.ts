@@ -1,13 +1,14 @@
 // src/guards.ts — 모델과 상관없이 코드로 막는 보정 (12/9 Qwen 평가에서 팀원이 찾은 오류)
 // 추출 결과를 규칙 엔진에 넘기기 전에 한 번, 설명을 화면에 내기 전에 한 번 거친다.
 import type { Extraction } from "./schemas.ts";
-import { extractUrls, hostOf, isOfficial, isOfficialBand } from "./urlCheck.ts";
+import { extractUrls, hostOf, isOfficial, isOfficialBand, isKnownService } from "./urlCheck.ts";
 
 const LINK_WORDS = /링크|URL|url|주소|사이트|홈페이지|QR|큐알|클릭|접속|바로가기/;
 // 링크를 눌러 무엇을 하라는 요구 표현 (URL이 있을 때만 본다)
 const LINK_ASK = /접속|클릭|누르|눌러|들어가|바로가기|아래\s*(주소|링크)|(에서|로)\s*(조회|확인|신청|납부|이의신청|본인인증|인증|설치|다운)|확인하기|조회하기/;
 // 인증번호·비밀번호를 '넘겨 달라'는 표현
-const SHARE_ASK = /(알려|불러|말씀|말해|보내|전달|회신|답장|적어|읽어)\s*(주|줘|달|라)/;
+// [12/10 팀 QA P0-1] "회신하세요·회신해 주세요·보내세요·말씀하세요"를 못 알아봐 Qwen이 뽑은 인증번호 요구를 지웠다(QA-008·153).
+const SHARE_ASK = /(알려|불러|말씀|말해|보내|전달|회신|답장|적어|읽어)\s*(주|줘|달|라|해\s*(주|줘|달)|하세요|하십시오|하시기|하라|해라|세요|십시오|시기|라고)/;
 const NEGATED = /(지\s*(마|말)|면\s*안\s*|하지\s*않|금지|절대\s*알려주지)/;
 const FIN_NAME = /은행|뱅크|저축|캐피탈|카드|증권|보험|금융|대부|론\b|파이낸스|신협|새마을금고|농협|수협/;
 
@@ -28,6 +29,12 @@ const noSpace = (s: string) => s.replace(/\s/g, "");
 // [12/10 단톡방 오탐] 사기 문장을 따옴표로 인용해 이야기하는 경우("인증번호 불러 주세요"를 놓침, "…" → 넣어도 돼요).
 // 따옴표 구절 뒤에 조사·화살표가 붙으면 '언급'이지 상대에게 하는 요구가 아니다. 그 구절을 지운 글로 요구 여부를 본다.
 const QUOTE_MENTION = /["“'‘「『][^"”'’」』\n]{1,60}["”'’」』]\s*(?:을|를|이|가|은|는|도|만|로|으로|라고|이라고|라는|이라는|처럼|같은|에서|에|→|->)/g;
+// [12/10 팀 QA] 문자·메일에서 처음 보는 링크 + 미끼 단어(부고·청첩장·택배·쿠폰…)면 '누르세요'가 없어도 접속 유도다(QA-066·095·103).
+const LURE = /부고|별세|부친상|모친상|빈소|청첩|결혼식|택배|배송|반송|주소지|쿠폰|경품|당첨|이벤트|환급|미수령|보상|과태료|범칙금|지원금|결제|승인|해지|정지/;
+
+const CIVIL_VISIT = /습득|분실물|유실물|분실하신|민원실|발급|수령하러|찾아가|찾으러/;
+const INVESTIGATION = /조사|출석요구|출석 요구|피의자|참고인|진술|수사|소환|혐의/;
+
 // 규칙·코드를 설명하는 문장(인증번호|OTP… , credential_share 같은 이름)은 메시지가 아니다 — 코드 보완으로 요구를 넣지 않는다.
 const TECHNICAL = /\S\|\S|\b[a-z]+_[a-z_]+\b|=>|\w+\(\)/;
 export const unquoteMentions = (s: string) => s.replace(QUOTE_MENTION, " ");
@@ -82,6 +89,15 @@ export function guardExtraction(ext: Extraction, text: string, channel: "sms" | 
     }
   }
 
+  // 2-1) 문자·메일 + 처음 보는 링크 + 미끼 단어 → 접속 요구 표현이 없어도 link_access(카톡은 친구·팀 링크가 흔해서 제외)
+  if (channel !== "kakao" && urls.length > 0 && !ext.requests.some((r) => r.action === "link_access") && LURE.test(text)) {
+    const unknown = urls.filter((u) => { const h = hostOf(u); return !isOff(u) && !isKnownService(h); });
+    if (unknown.length > 0) {
+      ext.requests.push({ action: "link_access", detail: "미끼 문구와 함께 온 링크(코드 보완)", target: unknown[0], deadline: null, source_span: unknown[0] });
+      notes.push("guard:link_access_added_lure");
+    }
+  }
+
   // 3) 인증번호 '입력하세요·알려주지 마세요' 안내를 credential_share로 뽑은 경우 → 넘겨 달라는 표현이 없으면 뺀다.
   if (ext.requests.some((r) => r.action === "credential_share")) {
     const asksToShare = sentences(text).some((s) => SHARE_ASK.test(s) && !NEGATED.test(s));
@@ -119,6 +135,12 @@ export function guardExtraction(ext: Extraction, text: string, channel: "sms" | 
     ext.requests = ext.requests.filter((r) => r.action !== "stay_place");
     if (ext.requests.length < n) notes.push("guard:stay_place_removed_no_lodging");
     if (ext.attendance.place_type === "hotel") { ext.attendance.place_type = "unknown"; notes.push("guard:place_hotel_removed_no_lodging"); }
+  }
+
+  // 3-3b) [12/10 팀 QA QA-198] 분실물 수령·서류 발급 같은 민원 방문은 수사 출석요구가 아니다.
+  if (ext.attendance.requested === true && CIVIL_VISIT.test(text) && !INVESTIGATION.test(text)) {
+    ext.attendance.requested = false;
+    notes.push("guard:attendance_civil_visit");
   }
 
   // 3-4) (2차) 출석 요구가 있는데 방법이 none/unknown이면 받은 채널로 채운다(AMB-20의 A1). 메일은 채우지 않는다.

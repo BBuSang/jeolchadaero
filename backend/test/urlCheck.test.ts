@@ -160,7 +160,7 @@ test("처음 보는 도메인 + 접속 요구만 있고 사기 신호가 없으�
   const ext = empty();
   ext.requests = [{ action: "link_access", detail: "", target: null, deadline: null, source_span: "들어가서 봐봐" }];
   const text = "토요일 행사 여기서 신청해 https://luma.example-events.com/pcd9 들어가서 봐봐";
-  assert.deepEqual(evaluate(ext, text, [], await checkText(text, { network: false })).map((x) => x.id), []);
+  assert.deepEqual(evaluate(ext, text, [], await checkText(text, { network: false }), "kakao").map((x) => x.id), []);
 });
 
 test("단축 URL은 사기 신호가 없어도 U2·R4가 붙는다", async () => {
@@ -174,7 +174,7 @@ test("앱 설치 안내만 있고 사기 신호·위험 링크가 없으면 R1 �
   const ext = empty();
   ext.requests = [{ action: "app_install", detail: "", target: null, deadline: null, source_span: "미리 설치해 주세요" }];
   const text = "미리 설치해 주세요 https://github.com/Marker-Inc-Korea/AutoRAG";
-  assert.deepEqual(evaluate(ext, text, [], await checkText(text, { network: false })).map((x) => x.id), []);
+  assert.deepEqual(evaluate(ext, text, [], await checkText(text, { network: false }), "kakao").map((x) => x.id), []);
   const ext2 = empty();
   ext2.requests = [{ action: "remote_control", detail: "", target: null, deadline: null, source_span: "팀뷰어" }];
   assert.deepEqual(evaluate(ext2, "팀뷰어 설치해 주세요", [], null).map((x) => x.id), ["R1"]);
@@ -224,4 +224,12 @@ test("평가셋: 링크가 있는 케이스는 전부 .example이고 AMBER 이�
     assert.equal(r.network_attempted, 0, c.id);
   }
   assert.ok(withUrl >= 4);
+});
+
+test("[12/10 팀 QA] 문자로 온 처음 보는 링크는 접속 요구 + 링크만으로 R4 (카톡과 다르게)", async () => {
+  const text = "자세한 내용 확인: https://notice-info.example/v/1";
+  const ext = ExtractionSchema.parse({ claimed_identity: {}, attendance: {}, channel_signals: {}, payee: {}, requests: [{ action: "link_access", source_span: "확인" }] });
+  const rep = await checkText(text, { network: false });
+  assert.deepEqual(evaluate(ext, text, [], rep, "sms").map((x) => x.id), ["R4", "U2"]);
+  assert.deepEqual(evaluate(ext, text, [], rep, "kakao").map((x) => x.id), []);
 });
