@@ -5,9 +5,9 @@ import { createPortal } from "react-dom";
 import { api, ApiError } from "./api.ts";
 import type { Health, LkRoom, UploadChip } from "./types.ts";
 
-type Step = "idle" | "confirm" | "installing" | "loading" | "rooms" | "importing" | "permission";
+type Step = "idle" | "confirm" | "installing" | "loading" | "rooms" | "range" | "importing" | "permission";
 
-// 대화가 길면 가져오기·분석이 오래 걸린다 → 최대 30일까지만 고른다(서버도 30일로 자른다)
+// 방을 고른 뒤 기간을 고른다. 대화가 길면 가져오기·분석이 오래 걸린다 → 최대 30일(서버도 30일로 자른다)
 const RANGES = [
   { days: 1, t: "최근 1일" },
   { days: 3, t: "최근 3일" },
@@ -84,9 +84,8 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
   const [rooms, setRooms] = useState<LkRoom[]>([]);
   const [filter, setFilter] = useState("");
   const [kind, setKind] = useState<LkRoom["chat_type"]>("direct");
-  const [days, setDays] = useState(7);
   const [msg, setMsg] = useState<string | null>(null);
-  const [busyRoom, setBusyRoom] = useState<string | null>(null);
+  const [picked, setPicked] = useState<LkRoom | null>(null); // 기간을 고를 방
 
   const arm = health?.platform === "macos-arm64";
   const available = health?.lazykatok_available === true;
@@ -111,7 +110,7 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
       return;
     }
     setMsg(ERR[code] ?? `실패했습니다(${code})`);
-    setStep(rooms.length ? "rooms" : "idle");
+    setStep(picked ? "range" : rooms.length ? "rooms" : "idle"); // 기간 고르다 실패하면 다른 기간을 고를 수 있게 그 화면에 남는다
   };
 
   const loadRooms = async () => {
@@ -147,46 +146,46 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
     else setStep("confirm");
   };
 
-  const importRoom = async (room: LkRoom) => {
+  const importRoom = async (room: LkRoom, days: number) => {
     setStep("importing");
-    setBusyRoom(room.chat_id);
     setMsg(null);
     const key = `lk-${room.chat_id}-${Date.now()}`;
     try {
       const sid = await ensureSession();
       const since = sinceOf(days);
       const r = await api.lkImport(sid, room.chat_id, since);
+      const label = RANGES.find((x) => x.days === days)?.t ?? "";
       onImported({
         key,
         file_id: r.file_id,
         filename: r.truncated
-          ? `${room.chat_name} (카톡 최근 ${r.messages.toLocaleString()}건 / 전체 ${r.total_messages?.toLocaleString()}건)`
-          : `${room.chat_name} (카톡 ${r.messages.toLocaleString()}건)`,
+          ? `${room.chat_name} (${label} · 최근 ${r.messages.toLocaleString()}건 / 전체 ${r.total_messages?.toLocaleString()}건)`
+          : `${room.chat_name} (${label} · ${r.messages.toLocaleString()}건)`,
         chars: r.chars,
         refreshMode: r.refresh?.status === "ok" ? r.refresh.mode.toUpperCase() : "색인 지연",
       });
       setStep("idle");
+      setPicked(null);
       setFilter("");
     } catch (e) {
       fail(e);
-    } finally {
-      setBusyRoom(null);
     }
   };
 
-  // 기간 안에 메시지가 있는 방만 보여 준다(마지막 메시지가 기간 전이면 불러와도 0건이다)
-  const since = sinceOf(days);
-  const inRange = rooms.filter((r) => r.last_at !== null && new Date(r.last_at).toISOString() >= since);
+  // 고를 수 있는 가장 긴 기간(30일) 안에 메시지가 있는 방만 보여 준다(그 전이면 불러와도 0건이다)
+  const maxSince = sinceOf(RANGES[RANGES.length - 1].days);
+  const hasSince = (r: LkRoom, since: string) => r.last_at !== null && new Date(r.last_at).toISOString() >= since;
+  const inRange = rooms.filter((r) => hasSince(r, maxSince));
   const counts = { direct: inRange.filter((r) => r.chat_type === "direct").length, group: inRange.filter((r) => r.chat_type === "group").length };
   const q = filter.trim().toLowerCase();
   const shown = inRange.filter((r) => r.chat_type === kind && (!q || r.chat_name.toLowerCase().includes(q)));
-  const rangeLabel = RANGES.find((r) => r.days === days)?.t ?? "";
 
   const open = step !== "idle";
   const busy = step === "installing" || step === "loading" || step === "importing";
   const close = () => {
     if (busy) return; // 설치·동기화·불러오기 중에는 닫지 않는다
     setStep("idle");
+    setPicked(null);
     setFilter("");
     setMsg(null);
   };
@@ -247,6 +246,50 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
             </div>
           </div>
         );
+      case "range":
+      case "importing":
+        if (!picked) return null;
+        return (
+          <div className="lk-pad">
+            <div className="lk-picked">
+              <Avatar room={picked} />
+              <span className="lk-main">
+                <span className="lk-name">{picked.chat_name}</span>
+                <span className="lk-sub">마지막 대화 {kakaoTime(picked.last_at)}</span>
+              </span>
+            </div>
+            <p>{step === "importing" ? "대화를 불러오는 중…" : "어느 기간의 대화를 불러올까요? 기간이 짧을수록 빨리 분석합니다."}</p>
+            <div className="lk-range" role="group" aria-label="불러올 기간">
+              {RANGES.map((r) => {
+                const empty = !hasSince(picked, sinceOf(r.days)); // 이 기간엔 메시지가 없다
+                return (
+                  <button
+                    key={r.days}
+                    className="lk-pill"
+                    disabled={step === "importing" || empty}
+                    title={empty ? "이 기간에는 대화가 없습니다" : undefined}
+                    onClick={() => void importRoom(picked, r.days)}
+                  >
+                    {r.t}
+                  </button>
+                );
+              })}
+            </div>
+            <div className="lk-actions">
+              <button
+                className="btn"
+                disabled={step === "importing"}
+                onClick={() => {
+                  setPicked(null);
+                  setMsg(null);
+                  setStep("rooms");
+                }}
+              >
+                ← 다른 방 고르기
+              </button>
+            </div>
+          </div>
+        );
       default:
         return (
           <>
@@ -262,13 +305,6 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
                 </button>
               ))}
             </div>
-            <div className="lk-range" role="group" aria-label="불러올 기간">
-              {RANGES.map((r) => (
-                <button key={r.days} className="lk-pill" aria-pressed={days === r.days} disabled={step === "importing"} onClick={() => setDays(r.days)}>
-                  {r.t}
-                </button>
-              ))}
-            </div>
             <div className="lk-search">
               <input className="lk-filter" placeholder="🔍 방 이름 검색" value={filter} autoFocus onChange={(e) => setFilter(e.target.value)} />
             </div>
@@ -276,15 +312,18 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
               {shown.map((r) => (
                 <li key={r.chat_id}>
                   <button
-                    className={`lk-room ${busyRoom === r.chat_id ? "busy" : ""}`}
-                    disabled={step === "importing"}
-                    title={`${r.chat_name} — 눌러서 불러오기`}
-                    onClick={() => void importRoom(r)}
+                    className="lk-room"
+                    title={`${r.chat_name} — 눌러서 기간 고르기`}
+                    onClick={() => {
+                      setPicked(r);
+                      setMsg(null);
+                      setStep("range");
+                    }}
                   >
                     <Avatar room={r} />
                     <span className="lk-main">
                       <span className="lk-name">{r.chat_name}</span>
-                      <span className="lk-sub">{busyRoom === r.chat_id ? "불러오는 중…" : (r.last_message ?? "")}</span>
+                      <span className="lk-sub">{r.last_message ?? ""}</span>
                     </span>
                     <span className="lk-time">{kakaoTime(r.last_at)}</span>
                   </button>
@@ -294,13 +333,13 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
                 <li className="muted small lk-empty">
                   {q
                     ? `"${filter.trim()}"와 맞는 방이 없습니다`
-                    : `${rangeLabel} 동안 대화한 ${kind === "group" ? "그룹 채팅방" : "1:1 채팅방"}이 없습니다`}
+                    : `최근 30일 동안 대화한 ${kind === "group" ? "그룹 채팅방" : "1:1 채팅방"}이 없습니다`}
                 </li>
               )}
             </ul>
             <div className="lk-foot">
               <span className="muted small">
-                {rangeLabel} 동안 대화한 방만 보입니다. 누르면 그 기간의 대화를 불러옵니다.
+                최근 30일 동안 대화한 방만 보입니다. 방을 누르면 불러올 기간을 고릅니다.
               </span>
             </div>
           </>
