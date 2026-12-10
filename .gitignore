@@ -1,0 +1,8 @@
+node_modules/
+.env
+backend/sessions/
+backend/.tools/
+backend/eval/results/
+frontend/dist/
+*.log
+.DS_Store
