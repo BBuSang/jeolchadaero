@@ -186,7 +186,7 @@ export async function registerRoutes(app: FastifyInstance) {
     try {
       const t = await transcript(chat_id, since, MAX_BODY_CHARS);
       await ensureSession(session_id);
-      const saved = await saveUpload(session_id, `lazykatok_${chat_id}.txt`, t.text, "kakao");
+      const saved = await saveUpload(session_id, `lazykatok_${chat_id}.txt`, t.text, "kakao", { waitRefresh: false });
       return { ...saved, messages: t.messages, total_messages: t.total_messages, truncated: t.messages < t.total_messages };
     } catch (e) {
       return lkError(reply, e);

@@ -240,14 +240,11 @@ async function sync(maxAgeMs: number): Promise<boolean> {
 
 export async function rooms(): Promise<{ rooms: Room[]; synced: boolean; took_ms: number }> {
   const started = Date.now();
-  const synced = await sync(0); // 목록을 열 때는 늘 최신으로
-  let stdout: string;
-  try {
-    ({ stdout } = await lk(["source", "chats", "--source", "macos", "--json"], TIMEOUT.chats));
-  } catch (e) {
-    throw sourceError(e);
-  }
-  const previews = await lastMessages();
+  // source chats는 카톡 DB를 직접 읽어 sync와 상관없다 → 동시에 돌린다(차례로 하면 약 5초 + 6초)
+  const [synced, chats] = await Promise.all([sync(0), lk(["source", "chats", "--source", "macos", "--json"], TIMEOUT.chats).catch((e: unknown) => e)]);
+  if (chats instanceof Error || !(chats as { stdout?: string }).stdout) throw sourceError(chats);
+  const { stdout } = chats as { stdout: string };
+  const previews = await lastMessages(); // 미리보기는 sync가 채운 아카이브에서 읽으므로 sync 뒤에
   // 출력은 배열 그대로다: [{chat_id, chat_name, chat_type, last_message_at}]
   const parsed = JSON.parse(stdout) as unknown;
   const list = (Array.isArray(parsed) ? parsed : ((parsed as { chats?: unknown[] }).chats ?? [])) as {

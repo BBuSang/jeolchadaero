@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { refresh, type RefreshStatus } from "./autorag.ts";
+import { currentMode, refresh, type RefreshStatus } from "./autorag.ts";
 import { emlToAnalysisText } from "./eml.ts";
 import type { Channel } from "./types.ts";
 
@@ -42,17 +42,22 @@ export interface SavedUpload {
   filename: string;
   channel: Channel;
   chars: number;
-  refresh: RefreshStatus;
+  refresh: RefreshStatus | { status: "pending"; mode: RefreshStatus["mode"] };
 }
 
-/** 본문을 utf-8로 저장하고 AutoRAG refresh. refresh가 실패해도 업로드는 성공(degraded). */
-export async function saveUpload(sessionId: string, filename: string, content: string, channel: Channel): Promise<SavedUpload> {
+/** 본문을 utf-8로 저장하고 AutoRAG refresh. refresh가 실패해도 업로드는 성공(degraded).
+ *  waitRefresh:false면 색인(약 9초)을 기다리지 않고 바로 돌려준다 — 검색은 세션 락으로 색인이 끝난 뒤에 돈다. */
+export async function saveUpload(sessionId: string, filename: string, content: string, channel: Channel, opts: { waitRefresh?: boolean } = {}): Promise<SavedUpload> {
   const fileId = "f_" + randomBytes(3).toString("hex");
   const name = safeName(filename);
   const body = content.slice(0, channel === "email" ? content.length : MAX_BODY_CHARS);
   await mkdir(uploadsDir(sessionId), { recursive: true });
   await writeFile(path.join(uploadsDir(sessionId), `${fileId}_${name}`), body, "utf8");
   const chars = channel === "email" ? emlToAnalysisText(body).length : body.length;
+  if (opts.waitRefresh === false) {
+    void refresh(sessionId).catch((e) => console.error("[upload] background refresh failed:", (e as Error).message));
+    return { session_id: sessionId, file_id: fileId, filename: name, channel, chars, refresh: { status: "pending", mode: currentMode() } };
+  }
   const r = await refresh(sessionId);
   return { session_id: sessionId, file_id: fileId, filename: name, channel, chars, refresh: r };
 }

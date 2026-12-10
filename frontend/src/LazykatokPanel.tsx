@@ -170,7 +170,7 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
           ? `${room.chat_name} (${label} · 최근 ${r.messages.toLocaleString()}건 / 전체 ${r.total_messages?.toLocaleString()}건)`
           : `${room.chat_name} (${label} · ${r.messages.toLocaleString()}건)`,
         chars: r.chars,
-        refreshMode: r.refresh?.status === "ok" ? r.refresh.mode.toUpperCase() : "색인 지연",
+        refreshMode: r.refresh?.status === "pending" ? "색인 중" : r.refresh?.status === "ok" ? r.refresh.mode.toUpperCase() : "색인 지연",
       });
       setStep("idle");
       setPicked(null);
