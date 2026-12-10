@@ -149,11 +149,31 @@ function matches(when: Cond, c: Ctx): boolean {
 // ── U1·U2 (CLAUDE_2 5.6) ────────────────────────────────────────────────
 export const URL_RULE_CODES: Record<"U1" | "U2", string[]> = {
   U1: ["lookalike_official", "userinfo_trick", "ip_literal", "executable_link", "attachment_header"],
-  U2: ["short_url", "unofficial_domain", "install_path", "punycode_host"],
+  U2: ["short_url", "unofficial_domain", "install_path", "punycode_host", "service_lookalike"],
 };
 
-export function urlRules(report: UrlReport | null | undefined): TriggeredRule[] {
-  const hits = ruleHits(report);
+// [12/10 단톡방 오탐] '처음 보는 도메인'·'다른 주소로 넘어감'은 약한 신호다. 친구·팀 대화의 행사·도구 링크가 다 여기 걸렸다.
+// 약한 신호만 있는 링크는 사칭·압박 같은 다른 사기 신호가 함께 있을 때만 규칙으로 쓴다.
+const WEAK_URL_CODES = new Set(["unofficial_domain", "redirect_offsite"]);
+const ORG_IMPERSONATION = new Set(["prosecution", "police", "fss", "bank", "card", "court", "delivery", "gov", "telco"]);
+const LINK_GATED = new Set(["R1", "R4"]);
+
+/** 링크·앱 설치 요구를 위험하게 만드는 '함께 있는 사기 신호'. 친구가 보낸 링크와 사칭 문자를 가른다. */
+export function suspiciousContext(ext: Extraction, triggered: TriggeredRule[]): boolean {
+  if (ORG_IMPERSONATION.has(ext.claimed_identity.org_type)) return true;
+  if (ext.channel_signals.new_number === true || ext.channel_signals.cannot_call === true) return true;
+  if (ext.pressure_tactics.some((p) => p === "threat_of_penalty" || p === "secrecy" || p === "isolation")) return true;
+  // 링크·설치 규칙(R1·R4)을 빼고도 다른 규칙이 걸렸으면 사기 맥락이다(송금·인증번호 요구 등)
+  return triggered.some((t) => !LINK_GATED.has(t.id) && t.id !== "U1" && t.id !== "U2");
+}
+
+/** 약한 신호(처음 보는 도메인·다른 주소로 넘어감)가 아닌 링크 위험 신호 */
+export function riskyUrlHits(report: UrlReport | null | undefined) {
+  return ruleHits(report).filter((h) => !WEAK_URL_CODES.has(h.code) || h.level === "RED");
+}
+
+export function urlRules(report: UrlReport | null | undefined, context = true): TriggeredRule[] {
+  const hits = ruleHits(report).filter((h) => context || !WEAK_URL_CODES.has(h.code) || h.level === "RED");
   const out: TriggeredRule[] = [];
   for (const id of ["U1", "U2"] as const) {
     const mine = hits.filter(
@@ -178,11 +198,22 @@ export function evaluate(ext: Extraction, text: string, evidence: SearchResult[]
     const hit = matches(r.when, c) || (r.or_when ? matches(r.or_when, c) : false);
     if (hit) triggered.push({ id: r.id, level: r.level, title: r.title, because: r.because, citations: [] });
   }
+  // [12/10 단톡방 오탐] 링크 접속(R4)·앱 설치(R1) 요구는 그 자체로는 친구·행사 안내에도 흔하다.
+  // 위험한 링크(단축 URL·사칭 도메인·설치 파일 등)이거나 사칭·압박 같은 다른 사기 신호가 함께 있을 때만 남긴다.
+  // 앱 삭제·원격제어 요구는 그대로 R1이다.
+  const context = suspiciousContext(ext, triggered);
+  const risky = riskyUrlHits(urlReport).length > 0;
+  const hardR1 = ext.requests.some((q) => q.action === "app_delete" || q.action === "remote_control") || /\.apk\b|원격|팀뷰어|애니데스크|anydesk|teamviewer/i.test(text);
+  for (let i = triggered.length - 1; i >= 0; i--) {
+    const t = triggered[i];
+    if (t.id === "R4" && !context && !risky) triggered.splice(i, 1);
+    else if (t.id === "R1" && !hardR1 && !context && !risky) triggered.splice(i, 1);
+  }
   // R4가 이미 걸렸고 링크 검사 결과가 있으면 because에 링크 정보를 덧붙인다(R4를 새로 만들지 않는다).
   const r4 = triggered.find((t) => t.id === "R4");
   const firstHit = ruleHits(urlReport)[0];
   if (r4 && firstHit) r4.because += ` (링크: ${firstHit.host} — ${firstHit.reason})`;
-  triggered.push(...urlRules(urlReport)); // U1·U2는 항상 맨 뒤
+  triggered.push(...urlRules(urlReport, context)); // U1·U2는 항상 맨 뒤
   return triggered;
 }
 

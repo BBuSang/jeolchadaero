@@ -68,6 +68,21 @@ const BRANDS = [
   "kbstar", "shinhan", "wooribank", "hanabank", "ibk", "nhbank", "kakaobank", "kbank",
 ];
 
+// [12/10] 친구·팀 대화에 늘 오가는 일반 서비스. 공식 기관은 아니지만 '처음 보는 주소'도 아니다.
+// 여기 있는 주소는 경고하지 않는다(설치 파일·IP·사칭 도메인 검사는 이보다 먼저 한다).
+// 서비스 자체 단축 주소(youtu.be, naver.me, kko.to, forms.gle, *.app.goo.gl)도 넣는다.
+export const KNOWN_SERVICES = [
+  "google.com", "googleusercontent.com", "googleapis.com", "youtube.com", "youtu.be", "forms.gle", "app.goo.gl", "gmail.com",
+  "naver.com", "naver.me", "kakao.com", "kko.to", "daum.net", "tistory.com", "kakaocorp.com",
+  "github.com", "github.io", "githubusercontent.com", "gitlab.com", "notion.so", "notion.site", "figma.com", "slack.com",
+  "discord.gg", "discord.com", "zoom.us", "instagram.com", "facebook.com", "x.com", "twitter.com",
+  "threads.net", "linkedin.com", "coupang.com", "11st.co.kr", "gmarket.co.kr", "musinsa.com",
+  "baemin.com", "apple.com", "microsoft.com", "wikipedia.org", "namu.wiki", "velog.io", "medium.com",
+  "openai.com", "chatgpt.com", "claude.ai", "anthropic.com", "huggingface.co", "alibabacloud.com",
+] as const;
+// 서비스 이름을 끼워 넣은 가짜 주소(naver-secure.xyz 등)를 잡는 데 쓴다. 짧거나 흔한 단어는 뺀다.
+const SERVICE_BRANDS = ["naver", "kakao", "google", "youtube", "coupang", "instagram", "github", "discord", "apple", "microsoft"];
+
 const SHORTENERS = new Set([
   "bit.ly", "han.gl", "t.co", "tinyurl.com", "goo.gl", "me2.do", "url.kr",
   "vo.la", "buly.kr", "is.gd", "ow.ly", "cutt.ly", "rebrand.ly", "t.ly", "lnk.to",
@@ -137,6 +152,10 @@ function under(host: string, domain: string): boolean {
 
 export function isOfficial(host: string): boolean {
   return OFFICIAL_DOMAINS.some((d) => under(host, d));
+}
+
+export function isKnownService(host: string): boolean {
+  return KNOWN_SERVICES.some((d) => under(host, d));
 }
 
 export function isOfficialBand(host: string): boolean {
@@ -279,6 +298,17 @@ export function checkStatic(url: string): UrlFinding | null {
     }
   }
 
+  // 3-1) 잘 알려진 서비스 — 경고하지 않는다(서비스 자체 단축 주소 포함)
+  if (isKnownService(host)) {
+    return finding(url, host, "NONE", "known_service", "많이 쓰는 일반 서비스 주소입니다", 1);
+  }
+
+  // 3-2) 서비스 이름을 넣은 다른 주소(naver-secure.xyz 등)
+  const brand = SERVICE_BRANDS.find((b) => host.includes(b));
+  if (brand && !isOfficial(host)) {
+    return finding(url, host, "AMBER", "service_lookalike", `'${brand}' 이름을 넣었지만 실제 서비스 주소가 아닙니다`, 1);
+  }
+
   // 4) 단축 URL
   if (SHORTENERS.has(registrable(host)) || SHORTENERS.has(host)) {
     return finding(url, host, "AMBER", "short_url", "단축 URL이라 최종 목적지를 알 수 없습니다", 1);
@@ -345,7 +375,7 @@ export function judgeResponse(
     if (origOfficial && !finalOfficial) {
       return finding("", finalHost, "RED", "redirect_offsite", `공식 주소인 줄 알았는데 ${finalHost}로 넘겨보냅니다`, 2, finalHost, status);
     }
-    if (!finalOfficial) {
+    if (!finalOfficial && !isKnownService(finalHost)) {
       return finding("", finalHost, "AMBER", "redirect_offsite", `다른 주소(${finalHost})로 넘겨보냅니다`, 2, finalHost, status);
     }
   }

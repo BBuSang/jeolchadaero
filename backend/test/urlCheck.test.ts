@@ -147,11 +147,46 @@ test("U1: 사칭 도메인·설치파일 링크는 RED 규칙", async () => {
   assert.deepEqual(r.map((x) => [x.id, x.level]), [["U1", "RED"]]);
 });
 
-test("U1·U2는 기존 규칙 뒤(맨 뒤)에 붙는다", async () => {
+test("U1·U2는 기존 규칙 뒤(맨 뒤)에 붙는다 — 금융회사 사칭 맥락", async () => {
   const ext = empty();
+  ext.claimed_identity.org_type = "bank";
   ext.requests = [{ action: "link_access", detail: "", target: null, deadline: null, source_span: "접속" }];
   const t = evaluate(ext, "https://gaon-loan.example/app 접속", [], await checkText("https://gaon-loan.example/app", { network: false }));
   assert.deepEqual(t.map((x) => x.id), ["R4", "U2"]);
+});
+
+// [12/10 단톡방 오탐] 친구·팀이 보낸 처음 보는 도메인 링크는 다른 사기 신호가 없으면 규칙을 띄우지 않는다
+test("처음 보는 도메인 + 접속 요구만 있고 사기 신호가 없으면 R4·U2 없음", async () => {
+  const ext = empty();
+  ext.requests = [{ action: "link_access", detail: "", target: null, deadline: null, source_span: "들어가서 봐봐" }];
+  const text = "토요일 행사 여기서 신청해 https://luma.example-events.com/pcd9 들어가서 봐봐";
+  assert.deepEqual(evaluate(ext, text, [], await checkText(text, { network: false })).map((x) => x.id), []);
+});
+
+test("단축 URL은 사기 신호가 없어도 U2·R4가 붙는다", async () => {
+  const ext = empty();
+  ext.requests = [{ action: "link_access", detail: "", target: null, deadline: null, source_span: "눌러" }];
+  const text = "이거 눌러 https://bit.ly/3xYz12";
+  assert.deepEqual(evaluate(ext, text, [], await checkText(text, { network: false })).map((x) => x.id), ["R4", "U2"]);
+});
+
+test("앱 설치 안내만 있고 사기 신호·위험 링크가 없으면 R1 없음, 원격제어는 그대로 R1", async () => {
+  const ext = empty();
+  ext.requests = [{ action: "app_install", detail: "", target: null, deadline: null, source_span: "미리 설치해 주세요" }];
+  const text = "미리 설치해 주세요 https://github.com/Marker-Inc-Korea/AutoRAG";
+  assert.deepEqual(evaluate(ext, text, [], await checkText(text, { network: false })).map((x) => x.id), []);
+  const ext2 = empty();
+  ext2.requests = [{ action: "remote_control", detail: "", target: null, deadline: null, source_span: "팀뷰어" }];
+  assert.deepEqual(evaluate(ext2, "팀뷰어 설치해 주세요", [], null).map((x) => x.id), ["R1"]);
+});
+
+test("잘 알려진 서비스 주소는 경고하지 않고, 서비스 이름을 끼운 가짜 주소는 잡는다", async () => {
+  for (const u of ["https://youtu.be/dQw4w9WgXcQ", "https://naver.me/5abc", "https://photos.app.goo.gl/AbC", "https://docs.google.com/forms/d/e/x/viewform", "https://www.coupang.com/vp/products/1", "https://discord.gg/abc"]) {
+    assert.equal(checkStatic(u)?.code, "known_service", u);
+  }
+  assert.equal(checkStatic("https://naver-secure-login.xyz/a")?.code, "service_lookalike");
+  assert.equal(checkStatic("https://www.kakaobank.com/x")?.code, "official_domain");
+  assert.equal(checkStatic("https://github.com/x/releases/download/app.apk")?.code, "executable_link");
 });
 
 test("공식 도메인만 있으면 규칙이 붙지 않는다", async () => {
