@@ -130,18 +130,21 @@ function EvidencePanel({ evidence, index, onMove, searchOff }: { evidence: Evide
 /* ---------- ④ 링크 검사 줄 (3.6) ---------- */
 function UrlLine({ uc }: { uc: UrlCheck }) {
   const rank = { RED: 2, AMBER: 1, NONE: 0 } as const;
-  const groups = new Map<string, { host: string; level: "RED" | "AMBER" | "NONE"; reasons: string[] }>();
+  const groups = new Map<string, { host: string; level: "RED" | "AMBER" | "NONE"; reasons: string[]; codes: string[] }>();
   for (const f of uc.findings) {
     const g = groups.get(f.url);
-    if (!g) groups.set(f.url, { host: f.host, level: f.level, reasons: [f.reason] });
+    if (!g) groups.set(f.url, { host: f.host, level: f.level, reasons: [f.reason], codes: [f.code] });
     else {
       if (rank[f.level] > rank[g.level]) g.level = f.level;
       if (!g.reasons.includes(f.reason)) g.reasons.push(f.reason);
+      g.codes.push(f.code);
     }
   }
   const skipped = uc.network_skipped > 0 || uc.network_attempted === 0 || uc.warnings.includes("url_network_skipped");
   const unreachable = uc.findings.some((f) => f.code === "unreachable");
-  const label = (f: { level: string; reasons: string[] }) => (f.level === "RED" ? "사칭 의심" : f.level === "AMBER" ? "확인 필요" : "공식 도메인");
+  // [12/10 QA] 일반 서비스(쿠팡·유튜브 등)를 "공식 도메인"이라 부르면 기관 주소로 오해한다 — 코드별로 이름을 나눈다.
+  const label = (g: { level: string; codes: string[] }) =>
+    g.level === "RED" ? "사칭 의심" : g.level === "AMBER" ? "확인 필요" : g.codes.includes("official_domain") ? "공식 도메인" : g.codes.includes("known_service") ? "일반 서비스" : g.codes.includes("official_band") ? "공공 대역" : "참고";
   return (
     <section className="card urlline">
       <div className="urlline-title">
