@@ -222,21 +222,29 @@ async function lastMessages(): Promise<Map<string, string>> {
   return out;
 }
 
-export async function rooms(): Promise<{ rooms: Room[]; synced: boolean; took_ms: number }> {
-  const started = Date.now();
-  let synced = true;
+// ── 카톡 DB → 아카이브 동기화 ──
+// 방 목록을 열 때 이미 sync했는데 가져올 때 또 하면 그만큼 기다린다 → 최근에 했으면 건너뛴다.
+const SYNC_FRESH_MS = 2 * 60_000; // 그 사이 온 메시지는 빠질 수 있다 → 짧게
+let lastSyncAt = 0;
+/** maxAgeMs 안에 성공한 sync가 있으면 건너뛴다. 실패해도 던지지 않는다(아카이브로 계속) → 성공 여부만 돌려준다. */
+async function sync(maxAgeMs: number): Promise<boolean> {
+  if (Date.now() - lastSyncAt < maxAgeMs) return true;
   try {
     await lk(["sync", "--source", "macos", "--json"], TIMEOUT.sync);
+    lastSyncAt = Date.now();
+    return true;
   } catch {
-    synced = false; // 아카이브로 계속
+    return false;
   }
-  let stdout: string;
-  try {
-    ({ stdout } = await lk(["source", "chats", "--source", "macos", "--json"], TIMEOUT.chats));
-  } catch (e) {
-    throw sourceError(e);
-  }
-  const previews = await lastMessages();
+}
+
+export async function rooms(): Promise<{ rooms: Room[]; synced: boolean; took_ms: number }> {
+  const started = Date.now();
+  // source chats는 카톡 DB를 직접 읽어 sync와 상관없다 → 동시에 돌린다(차례로 하면 약 5초 + 6초)
+  const [synced, chats] = await Promise.all([sync(0), lk(["source", "chats", "--source", "macos", "--json"], TIMEOUT.chats).catch((e: unknown) => e)]);
+  if (chats instanceof Error || !(chats as { stdout?: string }).stdout) throw sourceError(chats);
+  const { stdout } = chats as { stdout: string };
+  const previews = await lastMessages(); // 미리보기는 sync가 채운 아카이브에서 읽으므로 sync 뒤에
   // 출력은 배열 그대로다: [{chat_id, chat_name, chat_type, last_message_at}]
   const parsed = JSON.parse(stdout) as unknown;
   const list = (Array.isArray(parsed) ? parsed : ((parsed as { chats?: unknown[] }).chats ?? [])) as {
@@ -289,11 +297,7 @@ export function keepLatest(text: string, maxChars: number): { text: string; kept
 export async function transcript(chatId: string, since: string, maxChars: number): Promise<{ text: string; messages: number; total_messages: number }> {
   const dir = await mkdtemp(path.join(os.tmpdir(), "katok-export-"));
   try {
-    try {
-      await lk(["sync", "--source", "macos", "--json"], TIMEOUT.sync);
-    } catch {
-      /* 아카이브로 계속 */
-    }
+    await sync(SYNC_FRESH_MS); // 방 목록에서 막 동기화했으면 건너뛴다(sync는 수십 초 걸린다)
     let stdout: string;
     try {
       ({ stdout } = await lk(["transcript", "--chat", chatId, "--since", since, "--out", dir, "--json"], TIMEOUT.transcript));
