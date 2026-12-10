@@ -25,6 +25,12 @@ const SENDER_TAG = /^\s*\[([^\]]+)\]/;
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 const noSpace = (s: string) => s.replace(/\s/g, "");
 
+// [12/10 단톡방 오탐] 사기 문장을 따옴표로 인용해 이야기하는 경우("인증번호 불러 주세요"를 놓침, "…" → 넣어도 돼요).
+// 따옴표 구절 뒤에 조사·화살표가 붙으면 '언급'이지 상대에게 하는 요구가 아니다. 그 구절을 지운 글로 요구 여부를 본다.
+const QUOTE_MENTION = /["“'‘「『][^"”'’」』\n]{1,60}["”'’」』]\s*(?:을|를|이|가|은|는|도|만|로|으로|라고|이라고|라는|이라는|처럼|같은|에서|에|→|->)/g;
+// 규칙·코드를 설명하는 문장(인증번호|OTP… , credential_share 같은 이름)은 메시지가 아니다 — 코드 보완으로 요구를 넣지 않는다.
+const TECHNICAL = /\S\|\S|\b[a-z]+_[a-z_]+\b|=>|\w+\(\)/;
+export const unquoteMentions = (s: string) => s.replace(QUOTE_MENTION, " ");
 const sentences = (text: string) => text.split(/(?<=[.?!。])\s+|\n+/).filter(Boolean);
 
 export interface GuardResult { ext: Extraction; notes: string[] }
@@ -34,6 +40,20 @@ const NEGOTIATE = /협의|조율|조정|편하신|가능하신|원하시는|맞�
 export function guardExtraction(ext: Extraction, text: string, channel: "sms" | "kakao" | "email" = "sms"): GuardResult {
   const notes: string[] = [];
   const urls = extractUrls(text);
+
+  // 0) 따옴표로 인용해 '언급'한 문장만 근거인 요구는 뺀다(사기 사례를 이야기하는 대화). 인용 구절을 지우고도 요청 표현이 남으면 둔다.
+  {
+    const n = ext.requests.length;
+    ext.requests = ext.requests.filter((r) => {
+      const span = r.source_span ?? "";
+      if (!QUOTE_MENTION.test(span)) return true;
+      QUOTE_MENTION.lastIndex = 0;
+      const rest = unquoteMentions(span);
+      return SHARE_ASK.test(rest) || ASK_ANY.test(rest) || LINK_ASK.test(rest);
+    });
+    QUOTE_MENTION.lastIndex = 0;
+    if (ext.requests.length < n) notes.push("guard:quoted_mention_removed");
+  }
 
   // 1) 링크가 없는데 링크 접속 요구 → 뺀다. 녹취의 "문자로 보낸 링크 누르세요"는 URL이 없어도 남긴다.
   if (urls.length === 0 && !LINK_WORDS.test(text)) {
@@ -74,7 +94,7 @@ export function guardExtraction(ext: Extraction, text: string, channel: "sms" | 
   }
 
   // 3-1) (2차) "인증번호 불러 주세요"를 놓친 경우 → 같은 문장에 인증 단어 + 넘겨 달라는 표현(부정형 제외)이면 넣는다(RED-37).
-  const credSpan = sentences(text).find((s) => CRED_WORD.test(s) && SHARE_ASK.test(s) && !NEGATED.test(s));
+  const credSpan = sentences(unquoteMentions(text)).find((s) => !TECHNICAL.test(s) && CRED_WORD.test(s) && SHARE_ASK.test(s) && !NEGATED.test(s));
   if (credSpan && !ext.requests.some((r) => r.action === "credential_share")) {
     const pi = ext.requests.find((r) => r.action === "personal_info_submit" && CRED_WORD.test(`${r.detail} ${r.source_span}`));
     if (pi) pi.action = "credential_share";

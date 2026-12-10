@@ -108,3 +108,27 @@ test("출석 요구의 협의 여부가 비어 있으면 협의 표현이 없을
   const g2 = guardExtraction(e2, "출석 일정은 편하신 시간으로 조율 가능합니다. 가능한 날짜를 회신 주세요.", "sms");
   assert.equal(g2.ext.attendance.negotiated, null);
 });
+
+// [12/10 단톡방 오탐] 사기 문장을 따옴표로 인용해 이야기하는 대화는 요구가 아니다
+test("따옴표 인용 '언급'은 credential_share로 남기지도, 보태지도 않는다", () => {
+  const text = `- RED-37: "인증번호 불러 주세요"를 personal_info_submit으로 뽑았습니다.\n2. "인증번호 불러 주세요"를 놓침 (RED-37)\n"인증번호 불러 주세요" → 넣어도 돼요.`;
+  const e = ext({ requests: [req("credential_share", `- RED-37: "인증번호 불러 주세요"를 personal_info_s`)] });
+  const g = guardExtraction(e, text, "kakao");
+  assert.deepEqual(actions(g.ext), []);
+});
+
+test("인용 구절이 있어도 요청 표현이 남으면 요구다", () => {
+  const text = `본인 확인을 위해 "인증번호"를 알려 주세요`;
+  const e = ext({ requests: [req("credential_share", text)] });
+  const g = guardExtraction(e, text, "sms");
+  assert.deepEqual(actions(g.ext), ["credential_share"]);
+});
+
+test("규칙을 설명하는 문장(인증번호|OTP… 불러|알려 주세요)은 코드 보완으로 credential_share를 넣지 않는다", () => {
+  const text = "- 보정: 원문에 인증번호|OTP|비밀번호|보안카드와 불러|알려|말해|보내|적어 주세요(부정형 제외)가 함께 있으면 credential_share로 바꾸거나 넣습니다.";
+  assert.deepEqual(actions(guardExtraction(ext(), text, "kakao").ext), []);
+});
+
+test("실제 요구 '인증번호 불러 주세요'는 그대로 보완한다(RED-37)", () => {
+  assert.deepEqual(actions(guardExtraction(ext(), "고객님 확인을 위해 문자로 받은 인증번호 불러 주세요.", "sms").ext), ["credential_share"]);
+});
