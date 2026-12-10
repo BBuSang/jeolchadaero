@@ -198,7 +198,8 @@ async function ensureSessionUnlocked(sessionId: string, opts: { reset?: boolean 
   const home = path.join(SESSIONS, sessionId);
   // [12/9 Mac 팀원] 예전 코드는 /api/session을 부를 때마다 rm → 재생성이라 올려 둔 업로드가 사라졌다.
   // 이미 색인된 세션은 재사용한다. 지우고 다시 만들 때만 reset:true (시작 시 _warmup, 세션 삭제 후 재생성).
-  if (!opts.reset && existsSync(path.join(home, ".autorag", "config.json")) && (await resolveMode()) !== "off") {
+  // 색인까지 끝난 세션만 재사용한다(.indexed 표식). 색인 도중 실패한 세션은 다음 호출에서 처음부터 다시 만든다.
+  if (!opts.reset && existsSync(path.join(home, ".indexed")) && (await resolveMode()) !== "off") {
     if (currentMode() === "mcp" && !mcp.isConnected(sessionId)) await startMcp(sessionId).catch(() => {});
     return { docs: await countDocs(home), indexed: true, mode: currentMode() };
   }
@@ -236,10 +237,12 @@ async function ensureSessionUnlocked(sessionId: string, opts: { reset?: boolean 
     }
     if (!refreshed) await autorag(["refresh", "--json"], sessionId, TIMEOUT.firstRefresh);
     await shareMinsync(sessionId);
+    await writeFile(path.join(home, ".indexed"), new Date().toISOString());
     return { docs: await countDocs(home), indexed: true, mode: currentMode() };
   } catch (e) {
     console.error("[autorag] ensureSession failed:", why(e)); // [12/9] 예전에는 원인을 버리고 조용히 off가 됐다
-    mode = "off";
+    // 한 번의 타임아웃(PC가 바쁠 때)으로 서버 전체를 끄지 않는다 — 이 세션만 근거 없이 가고, 다음 세션은 다시 시도한다.
+    mcp.close(sessionId);
     return { docs: await countDocs(home), indexed: false, mode: "off" };
   }
 }
