@@ -117,7 +117,7 @@ npx tsx eval/run_eval.ts --mode qwen+rag   # Qwen + AutoRAG
 npx tsx eval/run_eval.ts --report          # eval/results/report.md
 ```
 
-평가셋은 라벨링된 103건(RED 38 / AMBER 27 / NORMAL 38)입니다. 리포트는 라벨 정확도, 규칙 재현율, 출처 인용 정확도,
+평가셋은 라벨링된 109건(RED 38 / AMBER 27 / NORMAL 44)입니다. 리포트는 라벨 정확도, 규칙 재현율, 출처 인용 정확도,
 **근거 제시율**(RED·AMBER 판정 중 근거를 댄 비율)을 Qwen 단독과 Qwen + AutoRAG로 나란히 보여 줍니다.
 
 ## 6. 분석 파이프라인
@@ -151,7 +151,7 @@ backend/
   data/       rules.yaml · extraction_schema.json
   corpus/     지식팩 (공식 절차 5 · 공식 경보·공지 5 · 합성 개인 기록 6)
   demo/       업로드 시연용 합성 파일
-  eval/       eval_cases.jsonl(103건) · run_eval.ts
+  eval/       eval_cases.jsonl(109건) · run_eval.ts
   test/       urlCheck · guards 단위 테스트
 frontend/
   src/        App(입력) · AnalysisView(분석 화면) · CallPanel(API 호출 기록) · useAnalysis(SSE 상태) · styles.css
