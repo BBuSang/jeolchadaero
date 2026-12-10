@@ -1,0 +1,218 @@
+// 카톡 방 불러오기 (lazykatok, Apple Silicon Mac 전용)
+// 없으면 한 번 묻고 백엔드가 고정 버전을 받아 설치 → 방 목록 → 방을 고르면 업로드처럼 세션에 넣는다.
+import { useState } from "react";
+import { api, ApiError } from "./api.ts";
+import type { Health, LkRoom, UploadChip } from "./types.ts";
+
+type Step = "idle" | "confirm" | "installing" | "loading" | "rooms" | "importing" | "permission";
+
+const RANGES = [
+  { days: 7, t: "최근 7일" },
+  { days: 30, t: "최근 30일" },
+  { days: 90, t: "최근 90일" },
+];
+
+const ERR: Record<string, string> = {
+  lazykatok_download_failed: "lazykatok을 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.",
+  lazykatok_checksum_mismatch: "받은 파일의 체크섬이 맞지 않아 설치하지 않았습니다.",
+  lazykatok_install_verify_failed: "설치한 lazykatok이 실행되지 않았습니다.",
+  lazykatok_timeout: "카톡 데이터를 읽는 데 시간이 너무 걸립니다. 잠시 뒤 다시 시도해 주세요.",
+  lazykatok_empty_range: "고른 기간에 메시지가 없습니다. 기간을 늘려 보세요.",
+  lazykatok_chat_not_found: "그 방을 찾지 못했습니다.",
+  lazykatok_unavailable: "lazykatok을 쓸 수 없는 상태입니다.",
+};
+
+const fmtDate = (iso: string | null) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  return isNaN(d.getTime()) ? "" : d.toLocaleDateString("ko-KR", { month: "short", day: "numeric" });
+};
+
+interface Props {
+  health: Health | null;
+  isMac: boolean;
+  ensureSession: () => Promise<string>;
+  onHealth: () => void;
+  onImported: (chip: UploadChip) => void;
+}
+
+export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImported }: Props) {
+  const [step, setStep] = useState<Step>("idle");
+  const [rooms, setRooms] = useState<LkRoom[]>([]);
+  const [filter, setFilter] = useState("");
+  const [days, setDays] = useState(7);
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busyRoom, setBusyRoom] = useState<string | null>(null);
+
+  const arm = health?.platform === "macos-arm64";
+  const available = health?.lazykatok_available === true;
+  const installable = health?.lazykatok_installable === true;
+  const enabled = isMac && arm && (available || installable);
+
+  const hint = !health
+    ? "백엔드 연결 안 됨"
+    : !isMac
+      ? "Apple Silicon Mac 전용 기능입니다. 텍스트 붙여넣기나 파일 업로드를 이용해 주세요."
+      : !arm
+        ? "이 컴퓨터에서는 쓸 수 없습니다(Apple Silicon Mac 전용). 파일 업로드를 이용해 주세요."
+        : !available && !installable
+          ? "lazykatok이 실행되지 않습니다. 파일 업로드를 이용해 주세요."
+          : null;
+
+  const fail = (e: unknown) => {
+    const code = e instanceof ApiError ? e.code : "network";
+    if (code === "lazykatok_permission" || code === "lazykatok_source_failed") {
+      setStep("permission");
+      setMsg(e instanceof ApiError && e.detail ? e.detail : null);
+      return;
+    }
+    setMsg(ERR[code] ?? `실패했습니다(${code})`);
+    setStep(rooms.length ? "rooms" : "idle");
+  };
+
+  const loadRooms = async () => {
+    setStep("loading");
+    setMsg(null);
+    try {
+      const r = await api.lkRooms();
+      setRooms(r.rooms);
+      setStep("rooms");
+      if (!r.rooms.length) setMsg("불러올 수 있는 방이 없습니다.");
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const install = async () => {
+    setStep("installing");
+    setMsg(null);
+    try {
+      await api.lkInstall();
+      onHealth();
+      await loadRooms();
+    } catch (e) {
+      fail(e);
+    }
+  };
+
+  const start = () => {
+    if (available) void loadRooms();
+    else setStep("confirm");
+  };
+
+  const importRoom = async (room: LkRoom) => {
+    setStep("importing");
+    setBusyRoom(room.chat_id);
+    setMsg(null);
+    const key = `lk-${room.chat_id}-${Date.now()}`;
+    try {
+      const sid = await ensureSession();
+      const since = new Date(Date.now() - days * 86_400_000).toISOString();
+      const r = await api.lkImport(sid, room.chat_id, since);
+      onImported({
+        key,
+        file_id: r.file_id,
+        filename: `${room.chat_name} (카톡 ${r.messages}건)`,
+        chars: r.chars,
+        refreshMode: r.refresh?.status === "ok" ? r.refresh.mode.toUpperCase() : "색인 지연",
+      });
+      setStep("idle");
+      setRooms([]);
+      setFilter("");
+    } catch (e) {
+      fail(e);
+    } finally {
+      setBusyRoom(null);
+    }
+  };
+
+  const shown = filter.trim() ? rooms.filter((r) => r.chat_name.toLowerCase().includes(filter.trim().toLowerCase())) : rooms;
+
+  return (
+    <div className="lk">
+      {(step === "idle" || step === "permission") && (
+        <button className="btn" disabled={!enabled} title={hint ?? ""} onClick={start}>
+          카톡 방 불러오기 (lazykatok)
+        </button>
+      )}
+      {hint && (
+        <p className="hint" role="note">
+          {hint}
+        </p>
+      )}
+
+      {step === "confirm" && (
+        <div className="lk-box">
+          <p>
+            이 Mac에 lazykatok이 없습니다. <b>lazykatok v{health?.lazykatok_version}</b>을 GitHub 릴리스에서 받아(약 15MB) 체크섬을 확인한 뒤
+            프로젝트 폴더(<code>backend/.tools/bin</code>)에 설치합니다.
+          </p>
+          <div className="lk-actions">
+            <button className="btn primary" onClick={() => void install()}>
+              설치하고 계속
+            </button>
+            <button className="btn" onClick={() => setStep("idle")}>
+              취소
+            </button>
+          </div>
+        </div>
+      )}
+
+      {step === "installing" && <p className="hint">lazykatok 설치 중… (처음 한 번만)</p>}
+      {step === "loading" && <p className="hint">카톡 대화를 동기화하는 중… 처음에는 시간이 조금 걸립니다.</p>}
+
+      {step === "permission" && (
+        <div className="lk-box">
+          <p>
+            카카오톡 데이터를 읽을 권한이 없습니다. <b>시스템 설정 → 개인정보 보호 및 보안 → 전체 디스크 접근 권한</b>에서 <b>백엔드를 실행한 터미널 앱</b>을
+            허용한 뒤, 터미널을 다시 열어 백엔드를 재시작하세요. 카카오톡 Mac 앱이 설치·로그인되어 있어야 합니다.
+          </p>
+          {msg && <p className="muted small">상세: {msg}</p>}
+          <div className="lk-actions">
+            <button className="btn" onClick={() => void api.lkPermissions().catch(() => {})}>
+              권한 설정 열기
+            </button>
+            <button className="btn" onClick={() => void loadRooms()}>
+              다시 시도
+            </button>
+          </div>
+        </div>
+      )}
+
+      {(step === "rooms" || step === "importing") && (
+        <div className="lk-box">
+          <div className="lk-actions">
+            <input className="lk-filter" placeholder="방 이름 검색" value={filter} onChange={(e) => setFilter(e.target.value)} />
+            <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="기간">
+              {RANGES.map((r) => (
+                <option key={r.days} value={r.days}>
+                  {r.t}
+                </option>
+              ))}
+            </select>
+            <button className="link-btn" onClick={() => setStep("idle")}>
+              닫기
+            </button>
+          </div>
+          <ul className="lk-rooms">
+            {shown.map((r) => (
+              <li key={r.chat_id}>
+                <span className="lk-name">{r.chat_name}</span>
+                <span className="muted small">{fmtDate(r.last_at)}</span>
+                <button className="btn small" disabled={step === "importing"} onClick={() => void importRoom(r)}>
+                  {busyRoom === r.chat_id ? "불러오는 중…" : "불러오기"}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {msg && step !== "permission" && (
+        <p className="hint" role="alert">
+          {msg}
+        </p>
+      )}
+    </div>
+  );
+}

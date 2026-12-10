@@ -81,6 +81,14 @@ textarea:focus { outline: 2px solid var(--violet); }
 .drop { margin-top: 12px; border: 1.5px dashed var(--line); border-radius: 10px; padding: 14px; color: var(--muted); cursor: pointer; font-size: 16px; }
 .drop.over { border-color: var(--violet); background: #7c5cff11; }
 .lk { margin-top: 14px; }
+.lk-box { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card2); }
+.lk-box p { margin: 0 0 10px; font-size: 16px; }
+.lk-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lk-filter, .lk-box select { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 15px; }
+.lk-filter { flex: 1; min-width: 160px; }
+.lk-rooms { list-style: none; margin: 10px 0 0; padding: 0; max-height: 280px; overflow-y: auto; }
+.lk-rooms li { display: flex; align-items: center; gap: 10px; padding: 6px 2px; border-top: 1px solid var(--line); }
+.lk-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pii { color: var(--muted); font-size: 15px; border-left: 3px solid var(--line); padding-left: 10px; margin: 16px 0 6px; }
 .footnote { text-align: center; }
 
