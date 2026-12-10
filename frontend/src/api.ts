@@ -59,7 +59,7 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ session_id, chat_id, since }),
     }).then((r) =>
-      json<{ file_id: string; filename: string; chars: number; messages: number; refresh: { status: string; mode: string; docs: number }; calls?: CallTrace[] }>(r),
+      json<{ file_id: string; filename: string; chars: number; messages: number; total_messages?: number; truncated?: boolean; refresh: { status: string; mode: string; docs: number }; calls?: CallTrace[] }>(r),
     ),
   deleteSession: (sid: string) => fetch(`${BASE}/api/session/${sid}`, { method: "DELETE", keepalive: true }),
 };

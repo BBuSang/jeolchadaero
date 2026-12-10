@@ -158,7 +158,9 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
       onImported({
         key,
         file_id: r.file_id,
-        filename: `${room.chat_name} (카톡 ${r.messages}건)`,
+        filename: r.truncated
+          ? `${room.chat_name} (카톡 최근 ${r.messages.toLocaleString()}건 / 전체 ${r.total_messages?.toLocaleString()}건)`
+          : `${room.chat_name} (카톡 ${r.messages.toLocaleString()}건)`,
         chars: r.chars,
         refreshMode: r.refresh?.status === "ok" ? r.refresh.mode.toUpperCase() : "색인 지연",
       });

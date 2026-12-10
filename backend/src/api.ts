@@ -9,7 +9,7 @@ import { runPipeline } from "./pipeline.ts";
 import { decodeText } from "./encoding.ts";
 import { installLazykatok, LAZYKATOK_VERSION, lazykatokStatus, openPermissionSettings, platformTag, rooms, transcript } from "./lazykatok.ts";
 import { AnalyzeInput, LazykatokImportInput } from "./schemas.ts";
-import { channelOf, fixFilename, saveUpload } from "./uploads.ts";
+import { channelOf, fixFilename, MAX_BODY_CHARS, saveUpload } from "./uploads.ts";
 import { collectCalls } from "./trace.ts";
 import { countCorpusDocs } from "./corpusInfo.ts";
 
@@ -181,10 +181,10 @@ export async function registerRoutes(app: FastifyInstance) {
     const { session_id, chat_id } = parsed.data;
     const since = parsed.data.since ?? new Date(Date.now() - 7 * 86_400_000).toISOString();
     try {
-      const t = await transcript(chat_id, since);
+      const t = await transcript(chat_id, since, MAX_BODY_CHARS);
       await ensureSession(session_id);
       const saved = await saveUpload(session_id, `lazykatok_${chat_id}.txt`, t.text, "kakao");
-      return { ...saved, messages: t.messages };
+      return { ...saved, messages: t.messages, total_messages: t.total_messages, truncated: t.messages < t.total_messages };
     } catch (e) {
       return lkError(reply, e);
     }

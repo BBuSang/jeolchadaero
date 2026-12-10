@@ -202,8 +202,21 @@ export function markdownToDemoTxt(md: string): string {
   return out.join("\n");
 }
 
+/** 글자 수 제한을 넘으면 오래된 줄부터 버리고 최근 메시지를 남긴다(줄 중간에서 자르지 않는다) */
+export function keepLatest(text: string, maxChars: number): { text: string; kept: number; total: number } {
+  const lines = text ? text.split("\n") : [];
+  let len = 0;
+  let start = lines.length;
+  while (start > 0 && len + lines[start - 1].length + (start < lines.length ? 1 : 0) <= maxChars) {
+    len += lines[start - 1].length + (start < lines.length ? 1 : 0);
+    start -= 1;
+  }
+  const kept = lines.slice(start);
+  return { text: kept.join("\n"), kept: kept.length, total: lines.length };
+}
+
 /** transcript(Markdown) → 데모 형식 .txt. 메시지 0건이면 lazykatok_empty_range. (macOS에서만 실행된다) */
-export async function transcript(chatId: string, since: string): Promise<{ text: string; messages: number }> {
+export async function transcript(chatId: string, since: string, maxChars: number): Promise<{ text: string; messages: number; total_messages: number }> {
   const dir = await mkdtemp(path.join(os.tmpdir(), "katok-export-"));
   try {
     try {
@@ -223,10 +236,10 @@ export async function transcript(chatId: string, since: string): Promise<{ text:
       const code = parsed.messages === 0 ? "lazykatok_empty_range" : "lazykatok_chat_not_found";
       throw Object.assign(new Error(code), { code });
     }
-    const text = markdownToDemoTxt(await readFile(parsed.path, "utf8"));
-    const messages = text ? text.split("\n").length : 0;
-    if (messages === 0) throw Object.assign(new Error("empty"), { code: "lazykatok_empty_range" });
-    return { text, messages };
+    // 큰 방은 업로드 글자 제한에 걸린다 — 앞(오래된 쪽)이 아니라 최근 메시지를 남긴다
+    const r = keepLatest(markdownToDemoTxt(await readFile(parsed.path, "utf8")), maxChars);
+    if (r.kept === 0) throw Object.assign(new Error("empty"), { code: "lazykatok_empty_range" });
+    return { text: r.text, messages: r.kept, total_messages: r.total };
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
