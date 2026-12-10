@@ -35,14 +35,15 @@ MCP(JSON-RPC over stdio)로 도구를 호출합니다. CLI는 MCP가 실패할 �
 
 | 시점 | AutoRAG 호출 | 코드 |
 |---|---|---|
-| 세션 시작 (`POST /api/session`) | `autorag lite init` → `autorag-mcp` 기동(`initialize`, `tools/list`) → **`autorag.refresh`** (지식팩 13문서 색인) | `autorag.ts` `ensureSession()` · `autoragMcp.ts` `connect()` |
+| 세션 시작 (`POST /api/session`) | `autorag lite init` → `autorag-mcp` 기동(`initialize`, `tools/list`) → **`autorag.refresh`** (지식팩 16문서 색인) | `autorag.ts` `ensureSession()` · `autoragMcp.ts` `connect()` |
 | 파일 업로드 (`POST /api/upload`) | 카톡 `.txt`·메일 `.eml`을 세션 폴더에 저장 → **`autorag.refresh`** (내 기록으로 색인) | `uploads.ts` `saveUpload()` → `autorag.ts` `refresh()` |
 | 분석 2단계 (`POST /api/analyze`) | 요구 행동별 질의로 **`autorag.search`** (BM25, topK) → 근거 `[e1]…[eN]` | `pipeline.ts` → `autorag.ts` `search()` |
 | 분석 3단계 | 발동한 규칙이 요구하는 공식 문서 절을 근거에 강제 포함(`method: "forced"`, "규칙 출처") | `autorag.ts` `forceSection()` |
 | 폴백 | MCP가 안 되면 `autorag lite retrieve --json`, 그것도 안 되면 `mode=off`(근거 없이 규칙만) | `autorag.ts` `cliRetrieve()` |
 
-지식팩(`backend/corpus/`)은 공식 출처에서 확인한 원문 발췌(수사준칙 제19조, 금융위 보이스피싱 10계명, 금감원·경찰청·통합대응단 공식 문구, 기관 확인 경로)와
+지식팩(`backend/corpus/`)은 공식 출처에서 확인한 원문 발췌(수사준칙 제19조, 금융위 보이스피싱 10계명, 금감원 소비자경보 22건·경찰청·통합대응단 공식 문구, KOTRA 결제계좌 변경 확인 절차, 은행·지자체 공지, 기관 확인 경로)와
 합성 개인 기록(정상 가족·지인 대화, 은행·거래처 메일)입니다.
+공식 문서 원본(PDF·웹 공지)은 `data/원문_*/`에 두고, 근거 카드에 보일 문장만 md로 옮겼습니다. 인용문은 원문과 띄어쓰기만 다르고 글자는 같습니다(`npm test`의 `corpus.test.ts`가 규칙 인용을 원문 md와 대조).
 
 ## 4. Qwen API · AutoRAG 호출을 화면에서 보기
 
@@ -148,7 +149,7 @@ npx tsx eval/run_eval.ts --report          # eval/results/report.md
 backend/
   src/        main·api(라우트·SSE) · pipeline(0~4단계) · qwen · autorag · autoragMcp · rules · urlCheck · uploads · eml · masking · trace
   data/       rules.yaml · extraction_schema.json
-  corpus/     지식팩 (공식 절차 4 · 공식 경보 3 · 합성 개인 기록 6)
+  corpus/     지식팩 (공식 절차 5 · 공식 경보·공지 5 · 합성 개인 기록 6)
   demo/       업로드 시연용 합성 파일
   eval/       eval_cases.jsonl(103건) · run_eval.ts
   test/       urlCheck · guards 단위 테스트

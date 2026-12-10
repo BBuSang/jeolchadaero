@@ -161,6 +161,93 @@ button.ecite:hover { background: rgba(255,211,56,.25); }
 .pii { color: var(--white-60); font-size: var(--fs-sm); text-align: center; margin: 0 auto 28px; max-width: 640px; }
 .footnote { text-align: center; margin-top: auto; padding-top: 24px; }
 
+/* ---------- 카톡 방 불러오기 (lazykatok) ---------- */
+.lk { margin-top: 14px; }
+.lk-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lk-filter { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 15px; }
+.lk-filter { flex: 1; min-width: 160px; }
+.lk-room { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 6px; background: none; border: none; border-radius: 8px; text-align: left; }
+.lk-room:hover:not(:disabled) { background: var(--card); }
+.lk-room.busy { background: #7c5cff22; opacity: 1; }
+.lk-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.lk-name { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lk-sub { font-size: 13px; color: var(--muted); min-height: 1.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lk-time { font-size: 12px; color: var(--muted); align-self: flex-start; margin-top: 3px; white-space: nowrap; }
+.lk-empty { padding: 10px 6px; }
+.lk-overlay { position: fixed; inset: 0; z-index: 50; background: #000a; display: grid; place-items: center; padding: 20px; animation: lk-fade 0.15s ease-out; }
+.lk-modal { width: min(420px, 100%); max-height: min(680px, calc(100vh - 40px)); display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 20px 60px #000a; overflow: hidden; animation: lk-pop 0.18s ease-out; }
+.lk-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; }
+.lk-head h3 { font-size: 18px; }
+.lk-x { background: none; border: none; color: var(--muted); font-size: 18px; padding: 2px 6px; border-radius: 6px; }
+.lk-x:hover:not(:disabled) { background: var(--card2); color: var(--text); }
+.lk-pad { padding: 4px 18px 18px; }
+.lk-pad p { margin: 0 0 14px; font-size: 16px; }
+.lk-center { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 30px 18px 34px; }
+.lk-actions.end { justify-content: flex-end; }
+.lk-modal .lk-tabs { margin: 0 16px 10px; }
+.lk-search { display: flex; gap: 8px; padding: 0 16px 8px; }
+.lk-search .lk-filter { flex: 1; min-width: 0; border-radius: 18px; padding: 7px 14px; }
+.lk-search select { background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 18px; padding: 5px 10px; font: inherit; font-size: 14px; }
+.lk-rooms { list-style: none; margin: 0; padding: 0 8px; flex: 1; min-height: 120px; overflow-y: auto; }
+.lk-foot { display: flex; align-items: center; gap: 10px; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+.lk-msg { margin: 0; padding: 8px 16px 12px; color: var(--amber); font-size: 14px; }
+.lk-spinner { width: 28px; height: 28px; margin-bottom: 14px; border: 3px solid var(--line); border-top-color: var(--violet); border-radius: 50%; animation: lk-spin 0.8s linear infinite; }
+@keyframes lk-spin { to { transform: rotate(360deg); } }
+@keyframes lk-fade { from { opacity: 0; } }
+@keyframes lk-pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+.lk-tabs { display: flex; gap: 4px; margin-bottom: 10px; padding: 3px; background: var(--card); border-radius: 10px; width: fit-content; }
+.lk-tab { background: none; border: none; border-radius: 8px; padding: 5px 16px; font-size: 15px; color: var(--muted); }
+.lk-tab.on { background: var(--card2); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+.lk-count { font-size: 12px; color: var(--muted); margin-left: 2px; }
+.lk-av { flex: none; width: 42px; height: 42px; border-radius: 40%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 17px; }
+.lk-av.squircle { border-radius: 30%; }
+.lk-av.group { background: var(--card); gap: 2px; padding: 2px; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }
+.lk-av.group > span { display: grid; place-items: center; border-radius: 50%; font-size: 10px; width: 100%; height: 100%; }
+.lk-av.group.n2 > span:first-child { grid-area: 1 / 1; }
+.lk-av.group.n2 > span:last-child { grid-area: 2 / 2; }
+.lk-av.group.n3 > span:first-child { grid-column: 1 / 3; justify-self: center; width: 50%; }
+/* 카톡 방 불러오기 팝업 — 카톡 목록 느낌. 브라우저(시스템) 모드에 따라 라이트·다크 */
+.lk-modal {
+  --lk-bg: #1f1f1f; --lk-text: #f0f0f0; --lk-muted: #8d9096; --lk-off: #6f7378;
+  --lk-field: #2e2e2e; --lk-hover: #2a2a2a; --lk-busy: #fee5001f; --lk-line: #2f2f2f;
+  --lk-av-group: #2c2c2c; --lk-btn: #2c2c2c; --lk-btn-line: #3a3a3a; --lk-btn-hover: #333333;
+  --lk-yellow: #fee500; --lk-yellow-hover: #f5dc00; --lk-brown: #3c1e1e; --lk-warn: #f5a524;
+  --lk-shadow: #000a; --lk-spin: #fee500;
+}
+@media (prefers-color-scheme: light) {
+  .lk-modal {
+    --lk-bg: #ffffff; --lk-text: #191919; --lk-muted: #8a9099; --lk-off: #a3a8ae;
+    --lk-field: #f2f3f5; --lk-hover: #f6f7f8; --lk-busy: #fee50033; --lk-line: #f0f1f3;
+    --lk-av-group: #eef0f2; --lk-btn: #ffffff; --lk-btn-line: #dfe2e6; --lk-btn-hover: #fafafa;
+    --lk-warn: #c26a00; --lk-shadow: #0006; --lk-spin: #3c1e1e;
+  }
+}
+.lk-modal { color: var(--lk-text); background: var(--lk-bg); border: none; border-radius: 14px; box-shadow: 0 24px 64px var(--lk-shadow); }
+.lk-modal .lk-head { padding: 16px 18px 6px; }
+.lk-modal .lk-head h3 { color: var(--lk-text); font-size: 19px; font-weight: 700; }
+.lk-modal .lk-x { color: var(--lk-off); }
+.lk-modal .lk-x:hover:not(:disabled) { background: var(--lk-hover); color: var(--lk-text); }
+.lk-modal .lk-tabs { background: none; padding: 0; gap: 18px; margin: 0 18px 10px; border-radius: 0; }
+.lk-modal .lk-tab { padding: 6px 0; border-radius: 0; border-bottom: 2px solid transparent; color: var(--lk-off); }
+.lk-modal .lk-tab.on { background: none; box-shadow: none; color: var(--lk-text); border-bottom-color: var(--lk-text); font-weight: 700; }
+.lk-modal .lk-count { color: var(--lk-off); }
+.lk-modal .lk-search .lk-filter, .lk-modal .lk-search select { background: var(--lk-field); color: var(--lk-text); border: none; }
+.lk-modal .lk-room { border-radius: 0; padding: 9px 10px; color: var(--lk-text); }
+.lk-modal .lk-room:hover:not(:disabled) { background: var(--lk-hover); }
+.lk-modal .lk-room.busy { background: var(--lk-busy); }
+.lk-modal .lk-name { color: var(--lk-text); }
+.lk-modal .lk-sub, .lk-modal .lk-time, .lk-modal .lk-empty, .lk-modal .muted { color: var(--lk-muted); }
+.lk-modal .lk-av { border-radius: 38%; }
+.lk-modal .lk-av.group { background: var(--lk-av-group); }
+.lk-modal .lk-foot { border-top-color: var(--lk-line); }
+.lk-modal .btn { background: var(--lk-btn); border-color: var(--lk-btn-line); color: var(--lk-text); }
+.lk-modal .btn:hover:not(:disabled) { background: var(--lk-btn-hover); }
+.lk-modal .btn.primary { background: var(--lk-yellow); border-color: var(--lk-yellow); color: var(--lk-brown); }
+.lk-modal .btn.primary:hover:not(:disabled) { background: var(--lk-yellow-hover); border-color: var(--lk-yellow-hover); }
+.lk-modal code { background: var(--lk-field); padding: 1px 5px; border-radius: 4px; }
+.lk-modal .lk-msg { color: var(--lk-warn); }
+.lk-modal .lk-spinner { border-color: var(--lk-field); border-top-color: var(--lk-spin); }
+
 /* ---------- 분석 화면 ---------- */
 .analysis { display: grid; grid-template-columns: minmax(260px, 4fr) 6fr minmax(320px, 4fr); gap: 16px; align-items: start; }
 .analysis > * { min-width: 0; } /* 줄바꿈 없는 근거 줄이 칸을 밀어내지 않게 */
@@ -341,3 +428,5 @@ mark { color: inherit; border-radius: 3px; padding: 0 2px; }
 .setting small { display: block; color: var(--muted); font-size: var(--fs-xs); margin-top: 2px; }
 .settings-menu .calls { margin: 12px 0 0; padding: 12px; background: var(--white-5); border-radius: var(--r-md); }
 .settings-menu .calls-title h3 { font-size: var(--fs-sm); }
+.composer-bar .lk { margin-top: 0; display: flex; align-items: center; gap: 8px; }
+.composer-bar .lk .hint { margin: 0; }

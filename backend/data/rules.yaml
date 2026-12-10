@@ -305,11 +305,11 @@ rules:
       past_record_conflict: true
     because: "과거 청구서·계약서의 계좌와 다르다. 다만 '과거 기록에 없음'은 약한 근거이므로 그것만으로는 단정하지 않는다."
     citation:
-      doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"
-      section: "5. 메신저 피싱 — 지인·가족 사칭 (M1~M4)"
-      quote: "타인 명의 계좌로 입금을 요구한다면 반드시 의심하세요."
-      quote_note: "계좌 변경·과거 기록 불일치는 그 자체로 '약한 근거'이므로 AMBER로 고정한다(기획서 3쪽 원칙)."
-      url: "https://www.counterscam112.go.kr/event/bbs011/bbs011_ep01.html"
+      doc: "KOTRA_무역사기_결제계좌변경_확인절차.md"
+      section: "2. 결제계좌 변경 — 공식 문구"
+      quote: "결제계좌 등 계약상 중요사항 변경을 위해서는 서면요청 이외에 반드시 전화, 영상통화 등 추가적 방법으로 재확인하는 절차를 사전에 약정"
+      quote_note: "KOTRA 무역사기 예방·대응 매뉴얼(2024). 계좌 변경·과거 기록 불일치는 그 자체로 '약한 근거'이므로 AMBER로 고정한다(기획서 3쪽 원칙)."
+      url: "https://dl.kotra.or.kr/pyxis-api/2/digital-files/e997765c-0d11-4a24-bb01-7839ce3dbc00"
 
   - id: U1
     level: RED

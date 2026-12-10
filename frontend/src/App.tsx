@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { api, ApiError } from "./api.ts";
 import { AnalysisView } from "./AnalysisView.tsx";
 import { CallPanel } from "./CallPanel.tsx";
+import { LazykatokPanel } from "./LazykatokPanel.tsx";
 import type { CallTrace, Channel, Health, Message, UploadChip } from "./types.ts";
 import { useAnalysis } from "./useAnalysis.ts";
 
@@ -121,7 +122,6 @@ export default function App() {
   }, [checkHealth]);
 
   const device = useMemo(deviceKind, []);
-  const lkEnabled = device === "mac" && health?.lazykatok_available === true && health.platform === "macos-arm64";
 
   const upload = async (files: FileList | null) => {
     if (!files) return;
@@ -309,14 +309,13 @@ export default function App() {
                   e.target.value = "";
                 }}
               />
-              {/* 카톡 방 불러오기: 다른 개발자가 onClick(lazykatok 연동)을 붙일 자리.
-                  가져온 대화는 upload()와 같은 흐름(업로드 칩 → fileIds)으로 넘기면 분석에 바로 들어간다.
-                  쓸 수 없는 환경(Apple Silicon Mac + lazykatok 아님)에서는 버튼을 숨긴다. */}
-              {lkEnabled && (
-                <button className="tool" aria-label="카톡 방 불러오기" title="카톡 방 불러오기 (lazykatok)">
-                  카톡 방
-                </button>
-              )}
+              <LazykatokPanel
+                health={health}
+                isMac={device === "mac"}
+                ensureSession={ensureSession}
+                onHealth={() => void api.health().then(setHealth).catch(() => {})}
+                onImported={(chip) => setUploads((u) => [...u, chip])}
+              />
               {rows.length < 3 && (
                 <button className="tool" onClick={() => setRows((rs) => [...rs, { channel: "kakao", text: "" }])}>
                   + 메시지 추가
