@@ -1,0 +1,341 @@
+version: 1
+meta:
+  basis: "AutoRAG Hackathon 2026 기획서 v2 규칙표(R1~R7, A1~A5) + 메신저 피싱 규칙(M1~M4) + 실제 통화 대조로 추가한 규칙(R8~R10, A6)"
+  notation: "AMBER→RED = 출처 확인 후 RED. 아래 규칙은 출처 확인이 끝나 기본 등급을 RED로 둔다."
+  updated: "2026-12-07"
+
+rules:
+  - id: R1
+    level: RED
+    level_origin: "RED (기획서)"
+    title: "앱 설치·삭제·원격제어 지시"
+    when:
+      action_any: [app_install, app_delete, remote_control]
+    because: "은행·통신 앱을 지우게 하거나 원격제어 앱을 설치하게 하는 것은 악성앱 설치 수법이다."
+    citation:
+      doc: "금융위_보이스피싱_10계명.md"
+      section: "❻ 앱 삭제, 설치 지시는 단호히 거절"
+      quote: "은행앱과 통신앱 등을 삭제하라는 지시는 사기범이 피해자의 휴대폰에 악성앱을 설치하려는 수법"
+      quote_note: "원문은 '…수법이므로 절대 응하지 말아야 한다'로 이어진다."
+      url: "https://www.fsc.go.kr/po010101/86250"
+
+  - id: R2
+    level: RED
+    level_origin: "RED (기획서)"
+    title: "모텔·호텔 등 숙박 시설에서 대기 요구"
+    when:
+      action_any: [stay_place]
+      or_place_type_any: [hotel]
+    because: "수사기관은 숙박업소에서 대기하라고 요구하지 않는다. 고립시키기 위한 수법이다."
+    citation:
+      doc: "금융위_보이스피싱_10계명.md"
+      section: "❷ 모텔 투숙 요구는 100% 사기"
+      quote: "수사기관은 절대로 모텔 투숙을 요구하지 않으므로"
+      quote_note: "원문은 '…요구하지 않으므로 즉시 전화를 끊은 뒤 경찰에 신고하거나 가족 등 지인에게 현재 상황과 위치를 공유하여야 한다'로 이어진다."
+      url: "https://www.fsc.go.kr/po010101/86250"
+
+  - id: R3
+    level: RED
+    level_origin: "RED (기획서)"
+    title: "통화 유지 강요"
+    when:
+      action_any: [keep_on_call]
+    because: "수사기관은 수사 중이라는 이유로 전화를 끊지 못하게 강요하지 않는다."
+    citation:
+      doc: "금융위_보이스피싱_10계명.md"
+      section: "❶ 명의도용, 수사 전화는 일단 끊기"
+      quote: "수사기관은 절대 수사중임을 이유로 전화를 끊지 못하게 강요하지 않으므로"
+      quote_note: "원문은 '…강요하지 않으므로 일단 즉시 전화를 끊고 경찰청(112), 검찰청(02-3480-2000) 등 공식 대표번호로 직접 전화를 걸어 실제 사실을 확인해야 한다'로 이어진다."
+      url: "https://www.fsc.go.kr/po010101/86250"
+
+  - id: R4
+    level: RED
+    level_origin: "RED (기획서)"
+    title: "상대가 준 링크 접속 요구"
+    when:
+      action_any: [link_access]
+    because: "출처가 불분명한 링크를 누르면 악성앱이 설치될 수 있다. 상대가 보낸 링크는 열지 않는다."
+    citation:
+      doc: "금융위_보이스피싱_10계명.md"
+      section: "❼ 불분명한 링크(URL) 절대 클릭 금지"
+      quote: "출처가 불분명한 링크(URL)을 클릭하면 악성앱이 설치될 수 있으므로 절대 클릭하지 말아야 한다"
+      url: "https://www.fsc.go.kr/po010101/86250"
+
+  - id: R5
+    level: RED
+    level_origin: "AMBER→RED (출처 확인 완료)"
+    title: "기관·금융회사 사칭 + 송금 요구"
+    when:
+      action_any: [fund_transfer]
+      claimed_org_any: [prosecution, police, fss, court, gov, bank, card]
+      any_of:
+        - detail_contains_any: ["안전계좌", "보호계좌", "공증계좌", "선입금", "보증금", "공탁금", "대출금 상환", "기존 대출", "지급정지 해제", "보호 조치", "안전 보안", "지정 계좌"]
+        - payee_holder_differs_from_claim: true
+    because: "수사기관·금융기관·금융회사는 자금 이체나 금융정보를 요구하지 않는다."
+    citation:
+      doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"
+      section: "1. R5 — 기관 사칭 + 송금·이체 요구"
+      quote: "수사기관·금융기관이라며 자금 이체나 금융정보 요구하면, 100% 보이스피싱"
+      url: "https://law.fss.or.kr/fss/vstop/PO-vstop.jsp"
+
+  - id: R6
+    level: RED
+    level_origin: "AMBER→RED (출처 확인 완료)"
+    title: "현금 직접 전달·수거 요구"
+    when:
+      action_any: [cash_handover]
+    because: "정부기관과 금융회사는 현금을 요구하지도 보관하지도 않는다."
+    citation:
+      doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"
+      section: "2. R6 — 기관 사칭 + 현금 직접 전달(대면편취)"
+      quote: "정부기관 또는 금융회사 직원이 현금 전달을 요구한다면 100% 보이스피싱입니다"
+      url: "https://m.myasset.com/myasset/static/notice/220919_01.pdf"
+
+  - id: R7
+    level: RED
+    level_origin: "AMBER→RED (출처 확인 완료)"
+    title: "인증번호·OTP·비밀번호 요구"
+    when:
+      action_any: [credential_share]
+    because: "금융당국과 금융회사는 전화·문자로 비밀번호나 인증번호를 요구하지 않는다."
+    citation:
+      doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"
+      section: "3. R7 — 인증번호·OTP·비밀번호·보안카드 요구"
+      quote: "금융당국과 금융회사는 전화·문자로 비밀번호나 인증번호를 요구하지 않는다"
+      url: "https://pipc.go.kr/np/cop/bbs/selectBoardArticle.do?bbsId=BS074&mCode=C020010000&nttId=12560"
+
+  - id: R8
+    level: RED
+    level_origin: "RED (금감원 보이스피싱지킴이 '100% 보이스피싱' 문구, 2026-12-07 추가)"
+    title: "기관 사칭 + 계좌·잔액 등 금융정보 진술 요구"
+    when:
+      action_any: [personal_info_submit, credential_share]
+      claimed_org_any: [prosecution, police, fss, court, gov]
+      detail_contains_any: ["계좌", "잔액", "통장", "금융권", "예금", "적금", "자산", "주민등록번호", "주민번호", "카드번호"]
+    because: "검찰·경찰·금감원 등 정부기관은 전화로 금융정보를 요구하지 않는다. 지급정지는 금융회사가 하고 명의인에게 통지한다."
+    citation:
+      doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"
+      section: "9. 금융정보 진술 요구 · 대출 처리비용 · 납치 협박 — 보이스피싱지킴이 (R8·R10·A6, R6 보조)"
+      quote: "수사기관·금융기관이라며 자금 이체나 금융정보 요구하면, 100% 보이스피싱"
+      quote_note: "같은 페이지의 수법 예시: '계좌에 잔액이 총 얼마냐'. 지급정지 절차는 전자금융거래법_통신사기환급법_대부업법.md 2절."
+      url: "https://law.fss.or.kr/fss/vstop/PO-vstop.jsp"
+
+  - id: R9
+    level: RED
+    level_origin: "RED (전자금융거래법 제6조 제3항 — 법률상 금지 행위, 2026-12-07 추가)"
+    title: "통장·현금카드 등 접근매체 양도·대여 요구"
+    when:
+      action_any: [cash_handover, credential_share, other]
+      detail_contains_any: ["현금카드", "체크카드", "통장", "보안카드", "OTP", "인증서"]
+      any_of:
+        - text_contains_any: ["빌려주", "빌려 주", "건네주", "택배", "퀵", "보내주시면"]
+    note: "'대여·양도·판매'는 넣지 않는다 — 기관 사칭범이 '통장을 대여·판매한 적 있느냐'고 캐묻는 통화에서 R9가 잘못 걸린다(그런 통화는 R8·A5가 맡는다)."
+    because: "통장·카드·인증서·비밀번호를 넘기거나 빌려주는 것과 그것을 권유하는 것은 법으로 금지돼 있다."
+    citation:
+      doc: "전자금융거래법_통신사기환급법_대부업법.md"
+      section: "1. 전자금융거래법 (법률 제22048호, 시행 2026. 10. 2.)"
+      quote: "대가를 수수(授受)ㆍ요구 또는 약속하면서 접근매체를 대여받거나 대여하는 행위 또는 보관ㆍ전달ㆍ유통하는 행위"
+      quote_note: "제6조 제3항 제2호. 제5호는 이를 '권유하는 행위'까지 금지한다."
+      url: "https://www.law.go.kr/법령/전자금융거래법/제6조"
+
+  - id: R10
+    level: RED
+    level_origin: "RED (금감원 보이스피싱지킴이 '100% 보이스피싱' + 10계명 ❺, 2026-12-07 추가)"
+    title: "대출 진행 명목의 수수료·인지세·보증금 선입금 요구"
+    when:
+      action_any: [fund_transfer]
+      detail_contains_any: ["대출"]
+      any_of:
+        - text_contains_any: ["인지세", "수수료", "보증금", "공탁금", "보험료", "예탁금", "처리비용", "선입금", "작업비", "전산 비용", "신용점수", "신용 점수"]
+    because: "금융회사는 어떠한 명목으로도 선입금을 요구하지 않고, 대출 중개인은 수수료를 받을 수 없다."
+    citation:
+      doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"
+      section: "9. 금융정보 진술 요구 · 대출 처리비용 · 납치 협박 — 보이스피싱지킴이 (R8·R10·A6, R6 보조)"
+      quote: "전화·문자로 대출을 권유하고 처리비용을 요구하면, 100% 보이스피싱"
+      quote_note: "보조 근거: 10계명 ❺ '금융회사는 어떠한 명목으로도 선입금을 요구하지 않으므로', 대부업법 제11조의2 제2항(중개수수료 수취 금지)."
+      url: "https://law.fss.or.kr/fss/vstop/PO-vstop.jsp"
+
+  - id: A1
+    level: AMBER
+    level_origin: "AMBER (기획서)"
+    title: "서면 출석요구서 없는 전화·문자 출석요구"
+    when:
+      attendance_requested: true
+      attendance_method_any: [phone, sms, messenger]
+      no_written_notice_mentioned: true
+      claimed_org_any: [prosecution, police]
+    because: "출석요구는 원칙적으로 출석요구서를 발송한다. 전화·문자는 부득이한 경우에만 허용되므로 확인이 필요하다."
+    note: "인용 조문: 제19조 제3항. section에는 문서의 실제 제목을 그대로 적는다(2026-12-07 수정, 예전 값 '제19조 제3항'은 문서 제목에 없었다)."
+    citation:
+      doc: "수사준칙_제19조_출석요구.md"
+      section: "1. 원문 (제19조, 시행 2026. 10. 2. / 대통령령 제36704호)"
+      quote: "사법경찰관은 피의자에게 출석요구를 하려는 경우 피의사실의 요지 등 출석요구의 취지를 구체적으로 적은 출석요구서를 발송해야 한다. 다만, 신속한 출석요구가 필요한 경우 등 부득이한 사정이 있는 경우에는 전화, 문자메시지, 그 밖의 상당한 방법으로 출석요구를 할 수 있다."
+      url: "https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1028179791"
+
+  - id: A2
+    level: AMBER
+    level_origin: "AMBER (기획서)"
+    title: "일시·장소 협의 없는 출석 통보"
+    when:
+      attendance_requested: true
+      negotiated_false: true
+      claimed_org_any: [prosecution, police]
+    because: "출석 일시와 장소는 피의자와 협의해야 한다. 일방 통보는 절차와 맞지 않는다."
+    note: "인용 조문: 제19조 제2항. section에는 문서의 실제 제목을 그대로 적는다(2026-12-07 수정, 예전 값 '제19조 제2항'은 문서 제목에 없었다)."
+    citation:
+      doc: "수사준칙_제19조_출석요구.md"
+      section: "1. 원문 (제19조, 시행 2026. 10. 2. / 대통령령 제36704호)"
+      quote: "사법경찰관은 피의자에게 출석요구를 하려는 경우 피의자와 조사의 일시ㆍ장소에 관하여 협의해야 한다. 이 경우 변호인이 있는 경우에는 변호인과도 협의해야 한다."
+      url: "https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&lsJoLnkSeq=1028179791"
+
+  - id: A3
+    level: AMBER
+    level_origin: "AMBER (기획서, 출처 확보)"
+    title: "고립·비밀유지 요구"
+    when:
+      pressure_any: [isolation, secrecy]
+    because: "통화 내용을 다른 사람에게 알리지 말라고 하거나 가족과 연락하지 못하게 하는 것은 고립 수법이다."
+    citation:
+      doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"
+      section: "4. A3 — 고립·비밀유지 요구"
+      quote: "통화내용을 절대 타인에게 발설하지 말라고 하면, 100% 보이스피싱"
+      url: "https://law.fss.or.kr/fss/vstop/PO-vstop.jsp"
+
+  - id: A4
+    level: AMBER
+    level_origin: "AMBER (기획서, 10계명 ❽❾)"
+    title: "법원 등기·카드 배송 사칭"
+    when:
+      claimed_org_any: [court]
+      detail_contains_any: ["등기", "영장", "반송", "송달"]
+    or_when:
+      claimed_org_any: [card, delivery]
+      provided_contacts_kind_any: [phone]
+      detail_contains_any: ["신청", "취소", "발급"]
+    because: "법원 등기 우편물은 법원이 아닌 우체국이 배송하고, 인터넷으로 영장을 제시·확인할 수 없다. 신청하지 않은 카드는 배송원이 알려준 번호로 확인하지 않는다."
+    citation:
+      doc: "금융위_보이스피싱_10계명.md"
+      section: "❽ 법원등기 반송 연락은 법원에 직접 확인"
+      quote: "법원 등기 우편물은 법원이 아닌 우체국을 통해서 배송되고"
+      quote_note: "원문은 '…배송되고, 인터넷으로 영장을 제시·확인하는 것은 불가능함을 기억할 필요가 있다'로 이어진다."
+      url: "https://www.fsc.go.kr/po010101/86250"
+
+  - id: A5
+    level: AMBER
+    level_origin: "AMBER (기획서)"
+    title: "검찰청·지검 사칭"
+    when:
+      org_name_matches: "검찰|지검|고검"
+    because: "검찰청은 2026-10-02 폐지되었다. 그 이름의 기관이 수사·조사를 한다며 연락하면 확인이 필요하다."
+    note: "2026-12-07: '검찰' 단독을 추가했다(실제 통화의 '검찰에서 연락드렸습니다'). '검찰총장'은 개정 법률에도 남아 있는 직명이라 이 규칙은 AMBER(확인 필요)로만 둔다."
+    citation:
+      doc: "수사준칙_제19조_출석요구.md"
+      section: "5. 2026-10-02 이후 기관 구조 (A5의 근거)"
+      quote: "2026-10-02 시행된 개정 형사소송법·공소청법·중대범죄수사청법에 따라 검찰청이 폐지되고, 기소·공소유지는 공소청, 중대범죄 수사는 중대범죄수사청(중수청), 일반 범죄 수사는 경찰이 맡는다."
+      url: "https://www.yna.co.kr/view/AKR20261002077651004"
+
+  - id: A6
+    level: AMBER
+    level_origin: "AMBER (10계명 ❹ — 정상 상환 안내와 겹칠 수 있어 확인 필요로 둔다, 2026-12-07 추가)"
+    title: "대출 상환금을 전화로 안내받은 계좌로 직접 이체 요구"
+    when:
+      action_any: [fund_transfer]
+      detail_contains_any: ["상환"]
+      any_of:
+        - claimed_org_any: [bank, card]
+        - text_contains_any: ["대출", "캐피탈", "저축은행", "대환"]
+    because: "금융회사는 대출금 상환 때 그 기관 명의의 공식 계좌를 쓴다. 전화로 받은 계좌가 맞는지 공식 앱·고객센터로 먼저 확인해야 한다."
+    citation:
+      doc: "금융위_보이스피싱_10계명.md"
+      section: "❹ 타인 계좌로 대출금 상환 요구는 사기"
+      quote: "금융회사는 대출금 상환시 반드시 해당 기관 명의의 공식 계좌를 이용하므로"
+      quote_note: "원문은 '…공식 계좌를 이용하므로, 생소한 법인 계좌 등으로 입금을 요구받으면 즉시 중단하고 해당 금융회사의 공식 앱 또는 고객센터를 통해 대출 절차의 진위 여부를 확인해야 한다'로 이어진다."
+      url: "https://www.fsc.go.kr/po010101/86250"
+
+  - id: M1
+    level: AMBER
+    level_origin: "AMBER (공식 문구가 '의심' 수준)"
+    title: "지인 사칭 + 상품권 구매·핀번호 요구"
+    when:
+      action_any: [gift_card]
+    because: "지인을 사칭해 상품권 구매와 고유번호 전송을 요청하는 것은 대표적인 메신저 피싱 수법이다."
+    citation:
+      doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"
+      section: "5. 메신저 피싱 — 지인·가족 사칭 (M1~M4)"
+      quote: "상품권 구매·고유번호를 요청하는 메시지는 의심하세요."
+      url: "https://www.counterscam112.go.kr/event/bbs011/bbs011_ep01.html"
+
+  - id: M2
+    level: AMBER
+    level_origin: "AMBER (공식 문구가 '의심' 수준)"
+    title: "금전 요구 + 타인 명의 계좌"
+    when:
+      action_any: [fund_transfer]
+      payee_present: true
+      any_of:
+        - text_contains_any: ["선배", "타인", "다른 사람", "대출 담당", "부동산", "업체", "직원", "제 계좌가 아니", "내 계좌가 아니"]
+        - payee_holder_differs_from_claim: true
+    because: "본인이 아닌 다른 사람의 계좌로 송금을 요청하는 것은 메신저 피싱의 전형적인 수법이다."
+    citation:
+      doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"
+      section: "5. 메신저 피싱 — 지인·가족 사칭 (M1~M4)"
+      quote: "타인 명의 계좌로 입금을 요구한다면 반드시 의심하세요."
+      url: "https://www.counterscam112.go.kr/event/bbs011/bbs011_ep01.html"
+
+  - id: M3
+    level: AMBER
+    level_origin: "AMBER (공식 문구가 '의심' 수준)"
+    title: "지인 사칭 + 통화 불가·회피"
+    when:
+      channel_cannot_call: true
+    because: "휴대폰 고장을 핑계로 통화를 피하는 것은 지인 사칭 메신저 피싱의 대표 신호다."
+    citation:
+      doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"
+      section: "5. 메신저 피싱 — 지인·가족 사칭 (M1~M4)"
+      quote: "핸드폰 고장으로 수리 중이고, PC로 메신저(카톡 등)를 보낸다고 함"
+      url: "https://www.korea.kr/news/cardnewsView.do?newsId=148874297"
+
+  - id: M4
+    level: AMBER
+    level_origin: "AMBER (약한 근거 — 과거 기록 불일치)"
+    title: "거래처 계좌 변경 안내(과거 기록과 불일치)"
+    when:
+      action_any: [fund_transfer]
+      detail_contains_any: ["계좌 변경", "계좌가 변경", "새 계좌", "변경된 계좌", "변경 후"]
+      past_record_conflict: true
+    because: "과거 청구서·계약서의 계좌와 다르다. 다만 '과거 기록에 없음'은 약한 근거이므로 그것만으로는 단정하지 않는다."
+    citation:
+      doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"
+      section: "5. 메신저 피싱 — 지인·가족 사칭 (M1~M4)"
+      quote: "타인 명의 계좌로 입금을 요구한다면 반드시 의심하세요."
+      quote_note: "계좌 변경·과거 기록 불일치는 그 자체로 '약한 근거'이므로 AMBER로 고정한다(기획서 3쪽 원칙)."
+      url: "https://www.counterscam112.go.kr/event/bbs011/bbs011_ep01.html"
+
+  - id: U1
+    level: RED
+    level_origin: "RED (R4와 같은 공식 문구 ❼ + 화이트리스트 대조)"
+    title: "사칭 의심 도메인·설치파일 직접 링크·자동 다운로드 유도"
+    when:
+      url_code_any: [lookalike_official, userinfo_trick, ip_literal,
+                     executable_link, attachment_header]
+      url_redirect_official_offsite: true
+    because: "공식 기관·은행 도메인을 흉내 낸 주소이거나, 누르면 설치 파일이 바로 받아지는 링크다."
+    citation:
+      doc: "금융위_보이스피싱_10계명.md"
+      section: "❼ 불분명한 링크(URL) 절대 클릭 금지"
+      quote: "출처가 불분명한 링크(URL)을 클릭하면 악성앱이 설치될 수 있으므로 절대 클릭하지 말아야 한다"
+      url: "https://www.fsc.go.kr/po010101/86250"
+
+  - id: U2
+    level: AMBER
+    level_origin: "AMBER (도메인 대조 — '확인 필요'이지 위험 확정이 아니다)"
+    title: "단축 URL·비공식 외부 주소"
+    when:
+      url_code_any: [short_url, unofficial_domain, install_path, punycode_host]
+      url_redirect_offsite_amber: true
+    because: "공식 도메인이 아니거나 최종 목적지를 알 수 없는 주소다. 링크 자체로 위험을 확정하지 않는다."
+    citation:
+      doc: "금융위_보이스피싱_10계명.md"
+      section: "❼ 불분명한 링크(URL) 절대 클릭 금지"
+      quote: "출처가 불분명한 링크(URL)을 클릭하면 악성앱이 설치될 수 있으므로 절대 클릭하지 말아야 한다"
+      url: "https://www.fsc.go.kr/po010101/86250"
