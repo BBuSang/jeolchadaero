@@ -150,8 +150,76 @@ export interface Room {
   chat_id: string;
   chat_name: string;
   chat_type: "direct" | "group";
+  last_message: string | null; // 카톡 목록처럼 방 이름 밑에 보일 마지막 메시지 한 줄
   messages: number | null; // source chats는 메시지 수를 주지 않는다
   last_at: string | null;
+}
+
+// ── 마지막 메시지 미리보기 ──
+// source chats는 미리보기를 주지 않는다. sync가 만든 lazykatok 아카이브(SQLite)에서 방마다 마지막 메시지를 읽는다.
+// 아카이브 스키마는 lazykatok 내부라 버전(LAZYKATOK_VERSION)에 묶인다 — 실패하면 미리보기 없이 간다.
+const ARCHIVE = path.join(os.homedir(), "Library", "Application Support", "katok", "archive.sqlite3");
+
+// 카톡 메시지 종류 번호 → 목록에 보일 문구(텍스트가 아닌 메시지)
+const TYPE_LABEL: Record<string, string> = {
+  type_2: "사진",
+  type_27: "사진 여러 장",
+  type_3: "동영상",
+  type_4: "연락처",
+  type_5: "음성메시지",
+  type_6: "이모티콘",
+  type_12: "이모티콘",
+  type_20: "이모티콘",
+  type_22: "이모티콘",
+  type_25: "이모티콘",
+  type_14: "투표",
+  type_16: "위치",
+  type_17: "프로필",
+  type_18: "파일",
+  type_24: "공지",
+  type_51: "통화",
+};
+
+export function previewOf(messageType: string, text: string): string {
+  const label = TYPE_LABEL[messageType];
+  if (label) return label;
+  const t = text.trim();
+  if (!t) return "";
+  // 입장·퇴장 피드나 통화 기록처럼 본문이 JSON인 것만 문구로 바꾼다("[Web발신] …", "[공지] …" 같은 글은 그대로)
+  if (t.startsWith("{")) {
+    try {
+      JSON.parse(t);
+      return messageType === "type_0" ? "알림" : "메시지";
+    } catch {
+      /* JSON이 아니면 글로 보여 준다 */
+    }
+  }
+  const line = t.split(/\r?\n/)[0];
+  return line.length > 60 ? line.slice(0, 60) + "…" : line;
+}
+
+async function lastMessages(): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!existsSync(ARCHIVE)) return out;
+  try {
+    const { DatabaseSync } = await import("node:sqlite");
+    const db = new DatabaseSync(ARCHIVE, { readOnly: true });
+    try {
+      const rows = db
+        .prepare(
+          `SELECT m.chat_id, m.message_type, m.text FROM messages m
+           JOIN (SELECT chat_id, MAX(timestamp) AS ts FROM messages GROUP BY chat_id) l
+             ON l.chat_id = m.chat_id AND l.ts = m.timestamp`,
+        )
+        .all() as { chat_id: string; message_type: string; text: string }[];
+      for (const r of rows) out.set(String(r.chat_id), previewOf(r.message_type, r.text ?? ""));
+    } finally {
+      db.close();
+    }
+  } catch (e) {
+    console.error("[lazykatok] 미리보기 읽기 실패(미리보기 없이 계속):", (e as Error).message);
+  }
+  return out;
 }
 
 export async function rooms(): Promise<{ rooms: Room[]; synced: boolean; took_ms: number }> {
@@ -168,6 +236,7 @@ export async function rooms(): Promise<{ rooms: Room[]; synced: boolean; took_ms
   } catch (e) {
     throw sourceError(e);
   }
+  const previews = await lastMessages();
   // 출력은 배열 그대로다: [{chat_id, chat_name, chat_type, last_message_at}]
   const parsed = JSON.parse(stdout) as unknown;
   const list = (Array.isArray(parsed) ? parsed : ((parsed as { chats?: unknown[] }).chats ?? [])) as {
@@ -182,6 +251,7 @@ export async function rooms(): Promise<{ rooms: Room[]; synced: boolean; took_ms
         chat_id: String(c.chat_id ?? ""),
         chat_name: c.chat_name || "이름 없는 방",
         chat_type: (c.chat_type === "direct" ? "direct" : "group") as Room["chat_type"],
+        last_message: previews.get(String(c.chat_id ?? "")) || null,
         messages: null,
         last_at: c.last_message_at ?? null,
       }))

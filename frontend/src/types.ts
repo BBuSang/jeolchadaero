@@ -135,6 +135,7 @@ export interface LkRoom {
   chat_id: string;
   chat_name: string;
   chat_type: "direct" | "group";
+  last_message: string | null;
   messages: number | null;
   last_at: string | null;
 }

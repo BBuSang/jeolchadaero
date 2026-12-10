@@ -89,7 +89,7 @@ textarea:focus { outline: 2px solid var(--violet); }
 .lk-room.busy { background: #7c5cff22; opacity: 1; }
 .lk-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .lk-name { font-size: 16px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.lk-sub { font-size: 13px; color: var(--muted); }
+.lk-sub { font-size: 13px; color: var(--muted); min-height: 1.3em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lk-time { font-size: 12px; color: var(--muted); align-self: flex-start; margin-top: 3px; white-space: nowrap; }
 .lk-empty { padding: 10px 6px; }
 .lk-overlay { position: fixed; inset: 0; z-index: 50; background: #0009; display: grid; place-items: center; padding: 20px; animation: lk-fade 0.15s ease-out; }

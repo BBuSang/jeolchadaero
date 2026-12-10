@@ -283,7 +283,7 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
                     <Avatar room={r} />
                     <span className="lk-main">
                       <span className="lk-name">{r.chat_name}</span>
-                      {busyRoom === r.chat_id && <span className="lk-sub">불러오는 중…</span>}
+                      <span className="lk-sub">{busyRoom === r.chat_id ? "불러오는 중…" : (r.last_message ?? "")}</span>
                     </span>
                     <span className="lk-time">{kakaoTime(r.last_at)}</span>
                   </button>
