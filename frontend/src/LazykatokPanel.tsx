@@ -11,7 +11,10 @@ const RANGES = [
   { days: 7, t: "최근 7일" },
   { days: 30, t: "최근 30일" },
   { days: 90, t: "최근 90일" },
+  { days: 0, t: "전체 기간" },
 ];
+/** 기간 시작 시각(ISO). 0이면 전체 기간 */
+const sinceOf = (days: number) => (days ? new Date(Date.now() - days * 86_400_000) : new Date(0)).toISOString();
 
 const ERR: Record<string, string> = {
   lazykatok_download_failed: "lazykatok을 받지 못했습니다. 인터넷 연결을 확인하고 다시 시도해 주세요.",
@@ -150,7 +153,7 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
     const key = `lk-${room.chat_id}-${Date.now()}`;
     try {
       const sid = await ensureSession();
-      const since = new Date(Date.now() - days * 86_400_000).toISOString();
+      const since = sinceOf(days);
       const r = await api.lkImport(sid, room.chat_id, since);
       onImported({
         key,
@@ -168,9 +171,13 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
     }
   };
 
-  const counts = { direct: rooms.filter((r) => r.chat_type === "direct").length, group: rooms.filter((r) => r.chat_type === "group").length };
+  // 기간 안에 메시지가 있는 방만 보여 준다(마지막 메시지가 기간 전이면 불러와도 0건이다)
+  const since = sinceOf(days);
+  const inRange = rooms.filter((r) => !days || (r.last_at !== null && new Date(r.last_at).toISOString() >= since));
+  const counts = { direct: inRange.filter((r) => r.chat_type === "direct").length, group: inRange.filter((r) => r.chat_type === "group").length };
   const q = filter.trim().toLowerCase();
-  const shown = rooms.filter((r) => r.chat_type === kind && (!q || r.chat_name.toLowerCase().includes(q)));
+  const shown = inRange.filter((r) => r.chat_type === kind && (!q || r.chat_name.toLowerCase().includes(q)));
+  const rangeLabel = RANGES.find((r) => r.days === days)?.t ?? "";
 
   const open = step !== "idle";
   const busy = step === "installing" || step === "loading" || step === "importing";
@@ -254,6 +261,13 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
             </div>
             <div className="lk-search">
               <input className="lk-filter" placeholder="🔍 방 이름 검색" value={filter} autoFocus onChange={(e) => setFilter(e.target.value)} />
+              <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="기간">
+                {RANGES.map((r) => (
+                  <option key={r.days} value={r.days}>
+                    {r.t}
+                  </option>
+                ))}
+              </select>
             </div>
             <ul className="lk-rooms">
               {shown.map((r) => (
@@ -274,18 +288,17 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
                 </li>
               ))}
               {!shown.length && (
-                <li className="muted small lk-empty">{q ? `"${filter.trim()}"와 맞는 방이 없습니다` : kind === "group" ? "그룹 채팅방이 없습니다" : "1:1 채팅방이 없습니다"}</li>
+                <li className="muted small lk-empty">
+                  {q
+                    ? `"${filter.trim()}"와 맞는 방이 없습니다`
+                    : `${days ? `${rangeLabel} 동안 대화한 ` : ""}${kind === "group" ? "그룹 채팅방" : "1:1 채팅방"}이 없습니다`}
+                </li>
               )}
             </ul>
             <div className="lk-foot">
-              <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="불러올 기간">
-                {RANGES.map((r) => (
-                  <option key={r.days} value={r.days}>
-                    {r.t}
-                  </option>
-                ))}
-              </select>
-              <span className="muted small">방을 누르면 이 기간의 대화를 불러옵니다</span>
+              <span className="muted small">
+                {days ? `${rangeLabel} 동안 대화한 방만 보입니다. 누르면 그 기간의 대화를 불러옵니다.` : "방을 누르면 전체 대화를 불러옵니다."}
+              </span>
             </div>
           </>
         );

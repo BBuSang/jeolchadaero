@@ -103,11 +103,11 @@ textarea:focus { outline: 2px solid var(--violet); }
 .lk-center { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 30px 18px 34px; }
 .lk-actions.end { justify-content: flex-end; }
 .lk-modal .lk-tabs { margin: 0 16px 10px; }
-.lk-search { padding: 0 16px 8px; }
-.lk-search .lk-filter { width: 100%; border-radius: 18px; padding: 7px 14px; }
+.lk-search { display: flex; gap: 8px; padding: 0 16px 8px; }
+.lk-search .lk-filter { flex: 1; min-width: 0; border-radius: 18px; padding: 7px 14px; }
+.lk-search select { background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 18px; padding: 5px 10px; font: inherit; font-size: 14px; }
 .lk-rooms { list-style: none; margin: 0; padding: 0 8px; flex: 1; min-height: 120px; overflow-y: auto; }
 .lk-foot { display: flex; align-items: center; gap: 10px; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
-.lk-foot select { background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 14px; }
 .lk-msg { margin: 0; padding: 8px 16px 12px; color: var(--amber); font-size: 14px; }
 .lk-spinner { width: 28px; height: 28px; margin-bottom: 14px; border: 3px solid var(--line); border-top-color: var(--violet); border-radius: 50%; animation: lk-spin 0.8s linear infinite; }
 @keyframes lk-spin { to { transform: rotate(360deg); } }
