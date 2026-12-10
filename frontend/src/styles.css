@@ -96,6 +96,10 @@ textarea:focus { outline: 2px solid var(--violet); }
 .lk-sub { font-size: 13px; color: var(--muted); }
 .lk-time { font-size: 12px; color: var(--muted); align-self: flex-start; margin-top: 3px; white-space: nowrap; }
 .lk-empty { padding: 10px 6px; }
+.lk-tabs { display: flex; gap: 4px; margin-bottom: 10px; padding: 3px; background: var(--card); border-radius: 10px; width: fit-content; }
+.lk-tab { background: none; border: none; border-radius: 8px; padding: 5px 16px; font-size: 15px; color: var(--muted); }
+.lk-tab.on { background: var(--card2); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
+.lk-count { font-size: 12px; color: var(--muted); margin-left: 2px; }
 .lk-av { flex: none; width: 42px; height: 42px; border-radius: 40%; display: grid; place-items: center; color: #fff; font-weight: 700; font-size: 17px; }
 .lk-av.squircle { border-radius: 30%; }
 .lk-av.group { background: var(--card); gap: 2px; padding: 2px; grid-template-columns: 1fr 1fr; grid-template-rows: 1fr 1fr; }

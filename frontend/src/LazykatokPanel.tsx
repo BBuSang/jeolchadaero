@@ -78,6 +78,7 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
   const [step, setStep] = useState<Step>("idle");
   const [rooms, setRooms] = useState<LkRoom[]>([]);
   const [filter, setFilter] = useState("");
+  const [kind, setKind] = useState<LkRoom["chat_type"]>("direct");
   const [days, setDays] = useState(7);
   const [msg, setMsg] = useState<string | null>(null);
   const [busyRoom, setBusyRoom] = useState<string | null>(null);
@@ -114,6 +115,7 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
     try {
       const r = await api.lkRooms();
       setRooms(r.rooms);
+      if (!r.rooms.some((x) => x.chat_type === "direct") && r.rooms.length) setKind("group"); // 1:1이 없으면 그룹 탭부터
       setStep("rooms");
       if (!r.rooms.length) setMsg("불러올 수 있는 방이 없습니다.");
     } catch (e) {
@@ -164,7 +166,9 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
     }
   };
 
-  const shown = filter.trim() ? rooms.filter((r) => r.chat_name.toLowerCase().includes(filter.trim().toLowerCase())) : rooms;
+  const counts = { direct: rooms.filter((r) => r.chat_type === "direct").length, group: rooms.filter((r) => r.chat_type === "group").length };
+  const q = filter.trim().toLowerCase();
+  const shown = rooms.filter((r) => r.chat_type === kind && (!q || r.chat_name.toLowerCase().includes(q)));
 
   return (
     <div className="lk">
@@ -219,6 +223,18 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
 
       {(step === "rooms" || step === "importing") && (
         <div className="lk-box">
+          <div className="lk-tabs" role="tablist" aria-label="채팅 종류">
+            {(
+              [
+                ["direct", "1:1 채팅"],
+                ["group", "그룹 채팅"],
+              ] as const
+            ).map(([k, t]) => (
+              <button key={k} role="tab" aria-selected={kind === k} className={`lk-tab ${kind === k ? "on" : ""}`} onClick={() => setKind(k)}>
+                {t} <span className="lk-count">{counts[k]}</span>
+              </button>
+            ))}
+          </div>
           <div className="lk-actions">
             <input className="lk-filter" placeholder="방 이름 검색" value={filter} onChange={(e) => setFilter(e.target.value)} />
             <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="기간">
@@ -244,13 +260,15 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
                   <Avatar room={r} />
                   <span className="lk-main">
                     <span className="lk-name">{r.chat_name}</span>
-                    <span className="lk-sub">{busyRoom === r.chat_id ? "불러오는 중…" : r.chat_type === "group" ? "그룹 채팅" : "1:1 채팅"}</span>
+                    {busyRoom === r.chat_id && <span className="lk-sub">불러오는 중…</span>}
                   </span>
                   <span className="lk-time">{kakaoTime(r.last_at)}</span>
                 </button>
               </li>
             ))}
-            {!shown.length && filter.trim() && <li className="muted small lk-empty">"{filter.trim()}"와 맞는 방이 없습니다</li>}
+            {!shown.length && (
+              <li className="muted small lk-empty">{q ? `"${filter.trim()}"와 맞는 방이 없습니다` : kind === "group" ? "그룹 채팅방이 없습니다" : "1:1 채팅방이 없습니다"}</li>
+            )}
           </ul>
         </div>
       )}
