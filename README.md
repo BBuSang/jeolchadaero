@@ -111,7 +111,7 @@ npm run dev
 ```bash
 cd backend
 npm run typecheck
-npm test                                   # 링크 검사 38건 + 추출 보정 15건
+npm test                                   # 단위 테스트 113건(링크 검사·추출 보정·규칙·근거 대조)
 npx tsx eval/run_eval.ts --mode qwen       # Qwen 단독 (AutoRAG 끔)
 npx tsx eval/run_eval.ts --mode qwen+rag   # Qwen + AutoRAG
 npx tsx eval/run_eval.ts --report          # eval/results/report.md
@@ -119,6 +119,21 @@ npx tsx eval/run_eval.ts --report          # eval/results/report.md
 
 평가셋은 라벨링된 109건(RED 38 / AMBER 27 / NORMAL 44)입니다. 리포트는 라벨 정확도, 규칙 재현율, 출처 인용 정확도,
 **근거 제시율**(RED·AMBER 판정 중 근거를 댄 비율)을 Qwen 단독과 Qwen + AutoRAG로 나란히 보여 줍니다.
+
+### 최근 결과 (2026-12-10, qwen4-max · Qwen + AutoRAG)
+
+| 측정 | 결과 |
+|---|---|
+| 평가셋 109건 라벨 정확도 | **105 / 109 (96.3%)** |
+| 출처 인용 정확도 · 근거 제시율 | 100% · 100% |
+| 팀 QA 200건에서 놓쳤던 사기 15건 재현 | 15건 모두 경고(RED·AMBER) |
+| 새 규칙 오탐 확인용 정상 메시지 9건 | 9건 모두 NORMAL |
+| 실제 단톡방 1,350줄(사기 없음) 통째 분석 | NORMAL (16~20초) — 같은 대화에 사기 메시지를 섞으면 RED |
+
+검색 방식 비교(103건): BM25 단독 93.2% · BM25 + 임베딩(text-embedding-v4) 92.2% · BM25 + SPLADE 90.3%.
+판정은 규칙이 내리므로 방식 간 차이는 모두 Qwen 응답 시간 초과였고, 색인이 가장 빠른 BM25 단독을 씁니다.
+
+아직 못 잡는 수법: 해외결제 승인 미끼 문자, 새 카톡 계정 지인의 송금 요구, 투자 리딩방 초대(입금 요구 전 단계).
 
 ## 6. 분석 파이프라인
 
