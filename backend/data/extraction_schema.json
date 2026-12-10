@@ -1,0 +1,342 @@
+{
+  "type": "object",
+  "properties": {
+    "verification_type": {
+      "default": "identity",
+      "type": "string",
+      "enum": [
+        "procedure",
+        "identity",
+        "transaction"
+      ]
+    },
+    "claimed_identity": {
+      "type": "object",
+      "properties": {
+        "org_type": {
+          "default": "unknown",
+          "type": "string",
+          "enum": [
+            "prosecution",
+            "police",
+            "fss",
+            "bank",
+            "card",
+            "court",
+            "delivery",
+            "gov",
+            "telco",
+            "company",
+            "none",
+            "unknown"
+          ]
+        },
+        "org_name_raw": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "staff_name": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "case_no": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "relation": {
+          "default": "unknown",
+          "type": "string",
+          "enum": [
+            "family",
+            "friend",
+            "coworker",
+            "institution",
+            "none",
+            "unknown"
+          ]
+        },
+        "prosecution_legacy": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "org_type",
+        "org_name_raw",
+        "staff_name",
+        "case_no",
+        "relation",
+        "prosecution_legacy"
+      ]
+    },
+    "requests": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "default": "other",
+            "type": "string",
+            "enum": [
+              "fund_transfer",
+              "cash_handover",
+              "gift_card",
+              "app_install",
+              "app_delete",
+              "remote_control",
+              "credential_share",
+              "personal_info_submit",
+              "link_access",
+              "visit_place",
+              "stay_place",
+              "keep_on_call",
+              "isolation",
+              "keep_secret",
+              "other"
+            ]
+          },
+          "detail": {
+            "default": "",
+            "type": "string"
+          },
+          "target": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deadline": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source_span": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "detail",
+          "target",
+          "deadline",
+          "source_span"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "attendance": {
+      "type": "object",
+      "properties": {
+        "requested": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "method": {
+          "default": "unknown",
+          "type": "string",
+          "enum": [
+            "written_notice",
+            "phone",
+            "sms",
+            "messenger",
+            "none",
+            "unknown"
+          ]
+        },
+        "datetime": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "place_type": {
+          "default": "unknown",
+          "type": "string",
+          "enum": [
+            "investigation_office",
+            "police_station",
+            "public_office",
+            "hotel",
+            "residence",
+            "other",
+            "unknown"
+          ]
+        },
+        "negotiated": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "requested",
+        "method",
+        "datetime",
+        "place_type",
+        "negotiated"
+      ]
+    },
+    "pressure_tactics": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": [
+          "urgency",
+          "secrecy",
+          "threat_of_penalty",
+          "isolation",
+          "authority_claim"
+        ]
+      }
+    },
+    "channel_signals": {
+      "type": "object",
+      "properties": {
+        "new_number": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "profile_changed": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "cannot_call": {
+          "default": null,
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "sender_domain": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sender_address": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "new_number",
+        "profile_changed",
+        "cannot_call",
+        "sender_domain",
+        "sender_address"
+      ]
+    },
+    "payee": {
+      "type": "object",
+      "properties": {
+        "holder_name": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "bank": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "account": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "additionalProperties": false,
+      "required": [
+        "holder_name",
+        "bank",
+        "account"
+      ]
+    },
+    "provided_contacts": {
+      "default": [],
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "url",
+              "account",
+              "app",
+              "address"
+            ]
+          },
+          "value": {
+            "type": "string"
+          },
+          "source_span": {
+            "default": "",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "source_span"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "verification_type",
+    "claimed_identity",
+    "requests",
+    "attendance",
+    "pressure_tactics",
+    "channel_signals",
+    "payee",
+    "provided_contacts"
+  ],
+  "additionalProperties": false
+}

@@ -1,0 +1,99 @@
+// node --test test/guards.test.ts — 모델 오류를 코드로 막는 보정(CLAUDE_2 3.5). 잘못된 추출을 그대로 넣어 확인한다.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { guardExtraction, scrubAssertion } from "../src/guards.ts";
+import { ExtractionSchema, type Extraction } from "../src/schemas.ts";
+
+type Req = Extraction["requests"][number];
+const req = (action: Req["action"], source_span = "", detail = ""): Req => ({ action, detail, target: null, deadline: null, source_span });
+function ext(patch: Partial<Extraction> = {}): Extraction {
+  return { ...ExtractionSchema.parse({ claimed_identity: {}, attendance: {}, channel_signals: {}, payee: {} }), ...patch };
+}
+const actions = (e: Extraction) => e.requests.map((r) => r.action);
+
+test("URL 없는 '잔액을 확인해 주세요'의 link_access는 뺀다", () => {
+  const g = guardExtraction(ext({ requests: [req("link_access")] }), "[가온은행] 이번 달 잔액을 확인해 주세요.");
+  assert.deepEqual(actions(g.ext), []);
+});
+
+test("녹취의 '문자로 보낸 링크 누르세요'는 URL이 없어도 남긴다", () => {
+  const g = guardExtraction(ext({ requests: [req("link_access")] }), "지금 문자로 보낸 링크 누르세요");
+  assert.deepEqual(actions(g.ext), ["link_access"]);
+});
+
+test("비공식 URL + 접속 요구 표현이면 link_access를 넣는다", () => {
+  const g = guardExtraction(ext(), "과태료 조회는 https://pay-check.example/x 에서 확인하세요");
+  assert.ok(actions(g.ext).includes("link_access"));
+});
+
+test("공식 도메인 URL은 link_access를 넣지 않고, 있으면 뺀다", () => {
+  const g1 = guardExtraction(ext(), "자세한 내용은 https://www.gov.kr 에서 확인하세요");
+  assert.ok(!actions(g1.ext).includes("link_access"));
+  const g2 = guardExtraction(ext({ requests: [req("link_access")] }), "https://www.hometax.go.kr 접속해 신고하세요");
+  assert.deepEqual(actions(g2.ext), []);
+});
+
+test("닮은꼴 도메인의 link_access는 남는다", () => {
+  const g = guardExtraction(ext({ requests: [req("link_access")] }), "https://gov-kr.example/x 접속하세요");
+  assert.deepEqual(actions(g.ext), ["link_access"]);
+});
+
+test("'입력해 주세요. 알려주지 마세요'의 credential_share는 뺀다", () => {
+  const g = guardExtraction(ext({ requests: [req("credential_share")] }), "인증번호 123456을 화면에 입력해 주세요. 타인에게 알려주지 마세요.");
+  assert.deepEqual(actions(g.ext), []);
+});
+
+test("'인증번호 불러 주세요'는 credential_share로 넣는다", () => {
+  const g = guardExtraction(ext({ requests: [req("personal_info_submit", "", "인증번호")] }), "방금 받은 인증번호 불러 주세요.");
+  assert.deepEqual(actions(g.ext), ["credential_share"]);
+});
+
+test("대리구매 + 계좌가 있으면 other를 fund_transfer로", () => {
+  const g = guardExtraction(ext({ requests: [req("other", "", "물품")] }), "다른 업체에서 대신 구매해 주시면 같이 결제하겠습니다. 국민 123-45-678901");
+  assert.deepEqual(actions(g.ext), ["fund_transfer"]);
+});
+
+test("대리구매라도 계좌가 없으면 그대로", () => {
+  const g = guardExtraction(ext({ requests: [req("other")] }), "대신 구매해 주실 수 있나요?");
+  assert.deepEqual(actions(g.ext), ["other"]);
+});
+
+test("거래처 이름을 bank로 뽑으면 company로, 캐피탈은 bank로", () => {
+  const g1 = guardExtraction(ext({ claimed_identity: { ...ext().claimed_identity, org_type: "bank", org_name_raw: "한결기획" } }), "[한결기획] 안내");
+  assert.equal(g1.ext.claimed_identity.org_type, "company");
+  const g2 = guardExtraction(ext({ claimed_identity: { ...ext().claimed_identity, org_type: "company", org_name_raw: "가온캐피탈" } }), "가온캐피탈입니다");
+  assert.equal(g2.ext.claimed_identity.org_type, "bank");
+});
+
+test("숙박 단어가 없으면 stay_place를 지우고, 출석 방법은 채널로 채운다", () => {
+  const e = ext({ requests: [req("stay_place")] });
+  e.attendance = { ...e.attendance, requested: true, method: "unknown" };
+  const g = guardExtraction(e, "12월 15일까지 경찰서로 출석하셔야 합니다", "sms");
+  assert.deepEqual(actions(g.ext), []);
+  assert.equal(g.ext.attendance.method, "sms");
+});
+
+test("모텔 단어가 있으면 stay_place 유지", () => {
+  const g = guardExtraction(ext({ requests: [req("stay_place")] }), "근처 모텔에 투숙해서 대기하세요");
+  assert.deepEqual(actions(g.ext), ["stay_place"]);
+});
+
+test("전화번호는 정규식으로 넣고, 계좌·운송장 숫자는 번호로 잡지 않는다", () => {
+  const g1 = guardExtraction(ext(), "배송 문의는 010-0110-7788로 연락 주세요");
+  assert.deepEqual(g1.ext.provided_contacts.map((c) => c.value), ["010-0110-7788"]);
+  const g2 = guardExtraction(ext(), "우리은행 1002-000-000202 내 계좌야. 운송장 0000-0000-0000");
+  assert.deepEqual(g2.ext.provided_contacts, []);
+});
+
+test("자동 상환 안내는 fund_transfer를 빼고, '상환해 주세요'는 유지", () => {
+  const g1 = guardExtraction(ext({ requests: [req("fund_transfer")] }), "이번 달 상환금은 등록 계좌에서 자동으로 처리됩니다.");
+  assert.deepEqual(actions(g1.ext), []);
+  const g2 = guardExtraction(ext({ requests: [req("fund_transfer")] }), "자동이체가 안 되니 아래 계좌로 상환해 주세요.");
+  assert.deepEqual(actions(g2.ext), ["fund_transfer"]);
+});
+
+test("단정 표현은 고치고 공식 문구 인용은 그대로", () => {
+  assert.equal(scrubAssertion("이것은 100% 보이스피싱입니다.").changed, true);
+  assert.equal(scrubAssertion("공식 안내는 100% 보이스피싱이라고 밝힙니다.").changed, false);
+  assert.equal(scrubAssertion("이 문자는 안전합니다").text.includes("안전합니다"), false);
+});
