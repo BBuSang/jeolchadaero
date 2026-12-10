@@ -112,7 +112,7 @@ function EvidencePanel({ evidence, index, onMove, searchOff }: { evidence: Evide
           {ev.section && <div className="drawer-section">{ev.section}</div>}
           {ev.method === "forced" && <span className="chip forced">규칙 출처</span>}
           <h3 className="ev-quote-title">근거 문장</h3>
-          <blockquote className="quote">{ev.quote}</blockquote>
+          <blockquote className="quote">{cleanQuote(ev.quote)}</blockquote>
           <div className="drawer-meta">
             {ev.url && <span>출처: <code>{ev.url}</code></span>}
             <details>
@@ -125,6 +125,17 @@ function EvidencePanel({ evidence, index, onMove, searchOff }: { evidence: Evide
       )}
     </section>
   );
+}
+
+// [12/10 시연 QA] 검색 조각이 md 그대로라 "####", "**", "> "와 내부 메모("우리 규칙에 쓰는 법")까지 근거 카드에 보였다.
+function cleanQuote(q: string): string {
+  const lines: string[] = [];
+  for (const raw of q.split("\n")) {
+    if (/^#{1,6}\s/.test(raw.trim()) && /우리 규칙|이 문서로 답할|출처·검증/.test(raw)) break; // 내부 메모부터는 자른다
+    const t = raw.replace(/^\s*>\s?/, "").replace(/^#{1,6}\s+/, "").replace(/\*\*/g, "").replace(/`/g, "");
+    lines.push(t);
+  }
+  return lines.join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 /* ---------- ④ 링크 검사 줄 (3.6) ---------- */
