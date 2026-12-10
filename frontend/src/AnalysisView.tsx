@@ -1,5 +1,5 @@
 // 화면 2 — 분석 화면 (CLAUDE_3 3.0~3.7). 블록은 위에서 아래로만 늘어난다.
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { CallPanel } from "./CallPanel.tsx";
 import { maskText } from "./masking.ts";
 import type { CallTrace, DontContact, Evidence, Message, UrlCheck } from "./types.ts";
@@ -79,39 +79,51 @@ function Highlighted({ text, requestSpans, contactSpans }: { text: string; reque
   );
 }
 
-/* ---------- 근거 드로어 (3.3) ---------- */
-function Drawer({ evidence, index, onMove, onClose }: { evidence: Evidence[]; index: number; onMove: (i: number) => void; onClose: () => void }) {
-  const ev = evidence[index];
+/* ---------- 근거 패널 (3.3) — 오른쪽에 고정, 좁은 화면에서는 드로어 ---------- */
+function EvidencePanel({ evidence, index, onMove, searchOff }: { evidence: Evidence[]; index: number | null; onMove: (i: number) => void; searchOff: boolean }) {
   useEffect(() => {
+    if (index == null) return;
     const k = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
       if (e.key === "ArrowLeft") onMove(Math.max(0, index - 1));
       if (e.key === "ArrowRight") onMove(Math.min(evidence.length - 1, index + 1));
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [index, evidence.length, onMove, onClose]);
-  if (!ev) return null;
+  }, [index, evidence.length, onMove]);
+  const ev = index == null ? undefined : evidence[index];
   return (
-    <aside className="drawer" role="dialog" aria-label="근거 원문">
-      <header className="drawer-head">
-        <button onClick={() => onMove(Math.max(0, index - 1))} disabled={index === 0} aria-label="이전 근거">←</button>
-        <span>
-          [e{ev.e}] {index + 1} / {evidence.length}
-        </span>
-        <button onClick={() => onMove(Math.min(evidence.length - 1, index + 1))} disabled={index === evidence.length - 1} aria-label="다음 근거">→</button>
-        <button className="drawer-close" onClick={onClose} aria-label="닫기">✕</button>
-      </header>
-      <div className="drawer-doc">{ev.doc}</div>
-      {ev.section && <div className="drawer-section">{ev.section}</div>}
-      {ev.method === "forced" && <span className="chip forced">규칙 출처</span>}
-      <blockquote className="quote">{ev.quote}</blockquote>
-      <div className="drawer-meta">
-        {ev.url && <span>출처: <code>{ev.url}</code></span>}
-        <span>score {Number(ev.score ?? 0).toFixed(3)}</span>
-        {ev.method && <span>검색 방식 {ev.method}</span>}
-      </div>
-    </aside>
+    <section className="card evpanel">
+      {evidence.length > 0 && (
+        <div className="ev-tabs" role="group" aria-label="근거 번호">
+          {evidence.map((x, i) => (
+            <button key={x.e} aria-pressed={i === index} aria-label={`근거 ${x.e}`} className={`ev-tab appear ${i === index ? "on" : ""}`} onClick={() => onMove(i)}>
+              {x.e}
+            </button>
+          ))}
+        </div>
+      )}
+      {!ev ? (
+        <p className="muted small ev-empty">
+          {searchOff ? "근거 검색이 꺼져 있어 규칙만으로 판정했습니다." : evidence.length ? "번호를 누르면 근거 원문이 여기에 표시됩니다." : "판정의 근거가 여기에 표시됩니다."}
+        </p>
+      ) : (
+        <>
+          <div className="drawer-doc">{ev.doc}</div>
+          {ev.section && <div className="drawer-section">{ev.section}</div>}
+          {ev.method === "forced" && <span className="chip forced">규칙 출처</span>}
+          <h3 className="ev-quote-title">근거 문장</h3>
+          <blockquote className="quote">{ev.quote}</blockquote>
+          <div className="drawer-meta">
+            {ev.url && <span>출처: <code>{ev.url}</code></span>}
+            <details>
+              <summary>검색 정보</summary>
+              <span>score {Number(ev.score ?? 0).toFixed(3)}</span>
+              {ev.method && <span> · 검색 방식 {ev.method}</span>}
+            </details>
+          </div>
+        </>
+      )}
+    </section>
   );
 }
 
@@ -147,6 +159,14 @@ function UrlLine({ uc }: { uc: UrlCheck }) {
   );
 }
 
+function Cite({ n, on, onClick }: { n: number; on: boolean; onClick: () => void }) {
+  return (
+    <button className={`ecite ${on ? "on" : ""}`} onClick={onClick} aria-label={`근거 ${n} 보기`}>
+      {n}
+    </button>
+  );
+}
+
 function ContactIcon({ kind, value }: { kind?: string; value: string }) {
   const k = kind ?? (/^https?:|\.[a-z]{2,}/i.test(value) ? "url" : /\d{2,}-\d{2,}-\d{2,}/.test(value) && !/^0\d{1,2}-/.test(value) ? "account" : "phone");
   return <span aria-hidden>{k === "url" ? "🔗" : k === "account" ? "🏦" : k === "email" ? "✉" : "📞"}</span>;
@@ -158,18 +178,23 @@ export function AnalysisView({
   messages,
   attachmentNames,
   prepCalls,
+  showCalls,
   onNew,
+  onEdit,
 }: {
   stream: Stream;
   messages: Message[];
   attachmentNames: string[];
   prepCalls: CallTrace[];
+  showCalls: boolean;
   onNew: () => void;
+  onEdit: () => void;
 }) {
   const [now, setNow] = useState(Date.now());
   const [folded, setFolded] = useState(false);
-  const [drawer, setDrawer] = useState<number | null>(null);
-  const [showUndecidable, setShowUndecidable] = useState(false);
+  const [sel, setSel] = useState<number | null>(null); // 선택한 근거(stream.evidence 인덱스)
+  const [tab, setTab] = useState<"ev" | "calls">("ev");
+  const [sideOpen, setSideOpen] = useState(false); // 좁은 화면에서만 의미 있음(드로어)
 
   useEffect(() => {
     if (stream.phase !== "running") return;
@@ -182,12 +207,30 @@ export function AnalysisView({
   const v = stream.verdict;
   const card = stream.card;
   const rules = v?.triggered_rules ?? [];
-  const ruleIds = rules.map((r) => r.id).join(" ");
   const label = v?.verdict.label;
   const openE = (n: number) => {
     const i = stream.evidence.findIndex((x) => x.e === n);
-    if (i >= 0) setDrawer(i);
+    if (i >= 0) pick(i);
   };
+  const idx = sel ?? (stream.evidence.length ? 0 : null);
+  const selE = idx == null ? null : stream.evidence[idx]?.e;
+  const pick = (i: number) => {
+    setSel(i);
+    setTab("ev");
+    setSideOpen(true);
+  };
+  const closeRef = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!sideOpen || !window.matchMedia("(max-width: 1199px)").matches) return; // 넓은 화면은 고정 패널이라 포커스를 옮기지 않는다
+    const back = document.activeElement as HTMLElement | null;
+    closeRef.current?.focus();
+    const k = (e: KeyboardEvent) => e.key === "Escape" && setSideOpen(false);
+    window.addEventListener("keydown", k);
+    return () => {
+      window.removeEventListener("keydown", k);
+      back?.focus();
+    };
+  }, [sideOpen]);
   const reqSpans = useMemo(() => (stream.requests ?? []).map((r) => r.source_span), [stream.requests]);
   const contactSpans = useMemo(() => stream.contacts.map((c) => c.source_span), [stream.contacts]);
   const allCalls = useMemo(() => [...prepCalls, ...stream.calls], [prepCalls, stream.calls]);
@@ -200,7 +243,7 @@ export function AnalysisView({
     const t = sec(stream.stepMs[i]);
     if (i === 0) return `요구 ${stream.requests?.length ?? 0}건 · ${t}`;
     if (i === 1) return `근거 ${stream.evidence.length}건 · ${t}`;
-    if (i === 2) return `${ruleIds || "규칙 없음"} · ${t}`;
+    if (i === 2) return `${rules.length ? `규칙 ${rules.length}건` : "규칙 없음"} · ${t}`;
     return t;
   };
 
@@ -208,7 +251,16 @@ export function AnalysisView({
 
   return (
     <div className="analysis">
-      {/* ---------- 왼쪽: ① 받은 메시지 + 호출 기록 ---------- */}
+      <p className="sr-only" aria-live="polite">
+        {errText
+          ? `오류: ${errText}`
+          : v
+            ? `판정: ${BADGE[label!]}. ${v.verdict.headline}`
+            : stream.phase === "running"
+              ? (STEPS[stream.steps.indexOf("run")]?.running ?? "분석 중")
+              : ""}
+      </p>
+      {/* ---------- 왼쪽: ① 받은 메시지 ---------- */}
       <div className="col-left">
         <section className="card">
           <h3>내가 받은 메시지</h3>
@@ -226,25 +278,39 @@ export function AnalysisView({
               📎 {attachmentNames.join(", ")} — 첨부 파일을 분석합니다(원문 하이라이트는 붙여넣은 텍스트에만 표시).
             </p>
           )}
-          {stream.phase === "done" && (
-            <button className="btn primary" onClick={onNew}>
-              새 분석
-            </button>
-          )}
+          <div className="left-actions">
+            {showCalls && (
+              <button
+                className="btn narrow-only"
+                onClick={() => {
+                  setTab("calls");
+                  setSideOpen(true);
+                }}
+              >
+                API 호출 기록
+              </button>
+            )}
+          </div>
         </section>
-        <CallPanel calls={allCalls} />
       </div>
 
-      {/* ---------- 오른쪽: ② 타임라인 ~ ⑧ 메타 ---------- */}
-      <div className="col-right">
+      {/* ---------- 가운데: ② 진행 → ③ 판정 → ④ 설명 → ⑤ 연락 금지 → ⑥ 링크 → ⑦ 확인 방법 → ⑧ 메타 ---------- */}
+      <div className="col-mid">
         <section className="card timeline">
           <header className="tl-title">
             <h3>분석 과정</h3>
-            <span className="elapsed">{sec(elapsed)}</span>
+            <span className="elapsed">
+              {sec(elapsed)}
+              {stream.phase === "running" && (
+                <button className="link-btn tl-cancel" onClick={onEdit}>
+                  취소
+                </button>
+              )}
+            </span>
           </header>
           {folded ? (
             <button className="tl-folded" onClick={() => setFolded(false)}>
-              ✓ 4단계 · 근거 {stream.evidence.length}건 · {ruleIds || "발동 규칙 없음"} · {sec(stream.totalMs)} <u>펼치기</u>
+              ✓ 4단계 · 근거 {stream.evidence.length}건 · {rules.length ? `규칙 ${rules.length}건` : "걸린 규칙 없음"} · {sec(stream.totalMs)} <u>펼치기</u>
             </button>
           ) : (
             <ol className="steps">
@@ -280,12 +346,14 @@ export function AnalysisView({
                         {stream.evidence.length === 0 && stream.steps[1] === "run" && <Skeleton n={2} />}
                         <ul className="ev-list">
                           {stream.evidence.map((e, k) => (
-                            <li key={e.e} className="ev-card appear" onClick={() => setDrawer(k)}>
-                              <span className="ev-no">e{e.e}</span>
-                              <span className="ev-doc">{e.doc}</span>
-                              {e.section && <span className="ev-sec">{e.section}</span>}
-                              {e.method === "forced" && <span className="chip forced">규칙 출처</span>}
-                              <span className="ev-quote">— {e.quote.split("\n").find((l) => l.trim()) ?? ""}</span>
+                            <li key={e.e}>
+                              <button type="button" className="ev-card appear" onClick={() => pick(k)}>
+                                <span className={`ecite ${k === idx ? "on" : ""}`}>{e.e}</span>
+                                <span className="ev-doc">{e.doc}</span>
+                                {e.section && <span className="ev-sec">{e.section}</span>}
+                                {e.method === "forced" && <span className="chip forced">규칙 출처</span>}
+                                <span className="ev-quote">— {e.quote.split("\n").find((l) => l.trim()) ?? ""}</span>
+                              </button>
                             </li>
                           ))}
                         </ul>
@@ -294,8 +362,8 @@ export function AnalysisView({
                     {i === 2 && rules.length > 0 && (
                       <div className="chips">
                         {rules.map((r) => (
-                          <span key={r.id} className={`chip rule lvl-${r.level} appear`} title={r.because}>
-                            {r.id}
+                          <span key={r.id} className={`chip rule lvl-${r.level} appear`} title={`${r.id} · ${r.because}`}>
+                            {r.title}
                           </span>
                         ))}
                       </div>
@@ -306,6 +374,16 @@ export function AnalysisView({
             </ol>
           )}
           {errText && <p className="err-line">⚠ {errText}</p>}
+          {stream.phase === "done" && !card && (
+            <div className="left-actions err-actions">
+              <button className="btn primary" onClick={onEdit}>
+                메시지 고쳐서 다시 분석
+              </button>
+              <button className="btn" onClick={onNew}>
+                다른 메시지 분석하기
+              </button>
+            </div>
+          )}
         </section>
 
         {/* ③ 판정 배너 */}
@@ -325,12 +403,10 @@ export function AnalysisView({
             {rules.length > 0 && (
               <div className="chips">
                 {rules.map((r) => (
-                  <span key={r.id} className={`chip rule lvl-${r.level}`} title={r.because}>
-                    {r.id} {r.title}
+                  <span key={r.id} className={`chip rule lvl-${r.level}`} title={`${r.id} · ${r.because}`}>
+                    {r.title}
                     {eNums(r.citations).map((n) => (
-                      <button key={n} className="ecite" onClick={() => openE(n)}>
-                        [e{n}]
-                      </button>
+                      <Cite key={n} n={n} on={n === selE} onClick={() => openE(n)} />
                     ))}
                   </span>
                 ))}
@@ -339,16 +415,28 @@ export function AnalysisView({
           </section>
         )}
 
-        {/* ④ 링크 검사 */}
-        {card?.url_check && card.url_check.findings.length > 0 && <UrlLine uc={card.url_check} />}
-
         {/* ⑤ 이 번호로는 확인하지 마세요 */}
         {v && v.dont_contact.length > 0 && <DontContactBox items={v.dont_contact} />}
 
-        {/* ⑥ 근거 */}
+        {/* ⑥ 링크 검사 */}
+        {card?.url_check && card.url_check.findings.length > 0 && <UrlLine uc={card.url_check} />}
+
+        {/* ⑦ 이렇게 확인하세요 — 할 일이 설명보다 먼저 */}
+        {card && (
+          <section className="card nextcard appear">
+            <h3>이렇게 확인하세요</h3>
+            <ol className="next">
+              {(card.next_steps ?? []).map((s, k) => (
+                <li key={k}>{s}</li>
+              ))}
+            </ol>
+          </section>
+        )}
+
+        {/* ④ 설명 — 할 일 다음, 궁금한 사람만 읽는다 */}
         {v && label !== "UNDECIDABLE" && (
           <section className="card">
-            <h3>근거</h3>
+            <h3>왜 이렇게 봤나요</h3>
             {!card ? (
               stream.steps[3] === "run" ? <Skeleton n={3} /> : <p className="muted small">설명을 기다리는 중</p>
             ) : card.explanations?.length ? (
@@ -357,9 +445,7 @@ export function AnalysisView({
                   <li key={k} className="appear" style={{ animationDelay: `${k * 120}ms` }}>
                     {x.point.replace(/\s*\[e\d+\]/g, "").trim()}{" "}
                     {eNums(x.citations).map((n) => (
-                      <button key={n} className="ecite" onClick={() => openE(n)}>
-                        [e{n}]
-                      </button>
+                      <Cite key={n} n={n} on={n === selE} onClick={() => openE(n)} />
                     ))}
                   </li>
                 ))}
@@ -370,26 +456,16 @@ export function AnalysisView({
           </section>
         )}
 
-        {/* ⑦ 독립 확인 방법 + 판단 불가 안내 */}
-        {card && (
-          <section className="card">
-            <h3>독립 확인 방법</h3>
-            <ol className="next">
-              {(card.next_steps ?? []).map((s, k) => (
-                <li key={k}>{s}</li>
-              ))}
-            </ol>
-            {label !== "UNDECIDABLE" && (
-              <button className="link-btn" onClick={() => setShowUndecidable((x) => !x)}>
-                판단 불가 안내 {showUndecidable ? "접기" : "보기"}
-              </button>
-            )}
-            {label !== "UNDECIDABLE" && showUndecidable && (
-              <p className="muted small">
-                판단에는 상대가 요구하는 행동(이체·앱 설치·링크 접속·출석 등)이 필요합니다. 그 부분이 드러나는 메시지 전체를 넣거나, 112(경찰) · 1394(경찰청 통합대응단) · 1332(금융감독원) · 118(불법스팸)로 직접 확인하세요.
-              </p>
-            )}
-          </section>
+        {card && <p className="disclaimer">설명은 AI가 공식 문서 안에서 작성했지만 틀릴 수 있습니다. 인용 번호를 눌러 근거 원문을 확인하세요.</p>}
+        {stream.phase === "done" && card && (
+          <div className="nextcard-actions">
+            <button className="btn" onClick={onEdit}>
+              메시지 고치기
+            </button>
+            <button className="btn primary" onClick={onNew}>
+              다른 메시지 분석하기
+            </button>
+          </div>
         )}
 
         {/* ⑧ 메타 */}
@@ -405,7 +481,32 @@ export function AnalysisView({
         )}
       </div>
 
-      {drawer != null && <Drawer evidence={stream.evidence} index={drawer} onMove={setDrawer} onClose={() => setDrawer(null)} />}
+      {/* ---------- 오른쪽: 근거 | API 기록 ---------- */}
+      <aside className={`col-side ${sideOpen ? "open" : ""}`} aria-label="근거와 API 호출 기록">
+        <div className="side-tabs" role="group" aria-label="오른쪽 패널 보기">
+          {showCalls ? (
+            <>
+              <button aria-pressed={tab === "ev"} className={tab === "ev" ? "on" : ""} onClick={() => setTab("ev")}>
+                근거 {stream.evidence.length}
+              </button>
+              <button aria-pressed={tab === "calls"} className={tab === "calls" ? "on" : ""} onClick={() => setTab("calls")}>
+                API 기록 {allCalls.length}
+              </button>
+            </>
+          ) : (
+            // 보기가 하나뿐이면 누를 것처럼 보이지 않게 제목으로
+            <h3 className="side-title">근거 {stream.evidence.length}</h3>
+          )}
+          <button ref={closeRef} className="side-close narrow-only" onClick={() => setSideOpen(false)} aria-label="근거 패널 닫기">
+            ✕
+          </button>
+        </div>
+        {tab === "ev" || !showCalls ? (
+          <EvidencePanel evidence={stream.evidence} index={idx} onMove={setSel} searchOff={stream.steps[1] === "skip"} />
+        ) : (
+          <CallPanel calls={allCalls} />
+        )}
+      </aside>
     </div>
   );
 }
@@ -421,7 +522,9 @@ function DontContactBox({ items }: { items: DontContact[] }) {
           </li>
         ))}
       </ul>
-      <p>확인은 112(경찰) · 1394(경찰청 통합대응단) · 1332(금융감독원)로 직접 하세요.</p>
+      <p>
+        확인은 직접 거세요: <a href="tel:112">112</a>(경찰) · <a href="tel:1394">1394</a>(경찰청 통합대응단) · <a href="tel:1332">1332</a>(금융감독원)
+      </p>
     </section>
   );
 }
