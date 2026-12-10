@@ -29,6 +29,8 @@ const sentences = (text: string) => text.split(/(?<=[.?!。])\s+|\n+/).filter(Bo
 
 export interface GuardResult { ext: Extraction; notes: string[] }
 
+const NEGOTIATE = /협의|조율|조정|편하신|가능하신|원하시는|맞춰|어려우시면|변경\s*가능|언제가\s*좋|일정.{0,10}(알려|회신|말씀)|시간.{0,8}(알려|회신|정해)/;
+
 export function guardExtraction(ext: Extraction, text: string, channel: "sms" | "kakao" | "email" = "sms"): GuardResult {
   const notes: string[] = [];
   const urls = extractUrls(text);
@@ -103,6 +105,12 @@ export function guardExtraction(ext: Extraction, text: string, channel: "sms" | 
   if (ext.attendance.requested === true && (ext.attendance.method === "none" || ext.attendance.method === "unknown")) {
     const m = channel === "sms" ? "sms" : channel === "kakao" ? "messenger" : null;
     if (m) { ext.attendance.method = m; notes.push(`guard:attendance_method_from_channel_${m}`); }
+  }
+
+  // 3-6) 출석 요구인데 협의 여부를 모델이 비워 두면(null, qwen4-max 실측 AMB-01) 원문에 협의·조율 표현이 없을 때만 false로 본다(A2).
+  if (ext.attendance.requested === true && ext.attendance.negotiated == null && !NEGOTIATE.test(text)) {
+    ext.attendance.negotiated = false;
+    notes.push("guard:attendance_not_negotiated_no_negotiation_words");
   }
 
   // 3-5) (2차) 자동 상환 안내(NOR-32) — 자동 처리 표현이 있고 요청하는 말이 하나도 없을 때만 송금 요구를 뺀다.

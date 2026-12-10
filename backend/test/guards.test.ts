@@ -97,3 +97,14 @@ test("단정 표현은 고치고 공식 문구 인용은 그대로", () => {
   assert.equal(scrubAssertion("공식 안내는 100% 보이스피싱이라고 밝힙니다.").changed, false);
   assert.equal(scrubAssertion("이 문자는 안전합니다").text.includes("안전합니다"), false);
 });
+
+test("출석 요구의 협의 여부가 비어 있으면 협의 표현이 없을 때만 false", () => {
+  const e1 = ext();
+  e1.attendance = { ...e1.attendance, requested: true, method: "sms", negotiated: null };
+  const g1 = guardExtraction(e1, "다음 주 화요일 오전 10시까지 의정부경찰서로 나오시기 바랍니다.", "sms");
+  assert.equal(g1.ext.attendance.negotiated, false);
+  const e2 = ext();
+  e2.attendance = { ...e2.attendance, requested: true, method: "sms", negotiated: null };
+  const g2 = guardExtraction(e2, "출석 일정은 편하신 시간으로 조율 가능합니다. 가능한 날짜를 회신 주세요.", "sms");
+  assert.equal(g2.ext.attendance.negotiated, null);
+});
