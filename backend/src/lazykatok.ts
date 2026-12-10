@@ -149,6 +149,7 @@ export async function openPermissionSettings() {
 export interface Room {
   chat_id: string;
   chat_name: string;
+  chat_type: "direct" | "group";
   messages: number | null; // source chats는 메시지 수를 주지 않는다
   last_at: string | null;
 }
@@ -172,6 +173,7 @@ export async function rooms(): Promise<{ rooms: Room[]; synced: boolean; took_ms
   const list = (Array.isArray(parsed) ? parsed : ((parsed as { chats?: unknown[] }).chats ?? [])) as {
     chat_id?: string;
     chat_name?: string;
+    chat_type?: string;
     last_message_at?: string;
   }[];
   return {
@@ -179,6 +181,7 @@ export async function rooms(): Promise<{ rooms: Room[]; synced: boolean; took_ms
       .map((c) => ({
         chat_id: String(c.chat_id ?? ""),
         chat_name: c.chat_name || "이름 없는 방",
+        chat_type: (c.chat_type === "direct" ? "direct" : "group") as Room["chat_type"],
         messages: null,
         last_at: c.last_message_at ?? null,
       }))

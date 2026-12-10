@@ -134,6 +134,7 @@ export interface Health {
 export interface LkRoom {
   chat_id: string;
   chat_name: string;
+  chat_type: "direct" | "group";
   messages: number | null;
   last_at: string | null;
 }

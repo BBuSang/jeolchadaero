@@ -22,11 +22,49 @@ const ERR: Record<string, string> = {
   lazykatok_unavailable: "lazykatok을 쓸 수 없는 상태입니다.",
 };
 
-const fmtDate = (iso: string | null) => {
+/** 카톡 목록식 시간: 오늘 "오후 3:12", 어제 "어제", 올해 "12월 3일", 그 전 "2025. 12. 3." */
+export function kakaoTime(iso: string | null, now = new Date()): string {
   if (!iso) return "";
   const d = new Date(iso);
-  return isNaN(d.getTime()) ? "" : d.toLocaleDateString("ko-KR", { month: "short", day: "numeric" });
+  if (isNaN(d.getTime())) return "";
+  const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const diff = Math.round((day(now) - day(d)) / 86_400_000);
+  if (diff <= 0) return d.toLocaleTimeString("ko-KR", { hour: "numeric", minute: "2-digit" });
+  if (diff === 1) return "어제";
+  if (d.getFullYear() === now.getFullYear()) return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+  return `${d.getFullYear()}. ${d.getMonth() + 1}. ${d.getDate()}.`;
+}
+
+const AVATAR_COLORS = ["#5b7cfa", "#f08c4a", "#3bb27a", "#d2557a", "#8a63d2", "#2fa3b8", "#c9a227", "#e05d5d"];
+const colorOf = (key: string) => {
+  let h = 0;
+  for (const ch of key) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return AVATAR_COLORS[h % AVATAR_COLORS.length];
 };
+const initial = (name: string) => Array.from(name.trim().replace(/^[\s\p{P}\p{S}]+/u, ""))[0] ?? "?";
+
+/** 사진 대신 글자 아바타. 그룹방은 이름(쉼표로 이어진 멤버)에서 최대 4명을 작은 원으로 */
+function Avatar({ room }: { room: LkRoom }) {
+  if (room.chat_type === "group") {
+    const members = room.chat_name.split(/,\s*/).filter(Boolean);
+    const shown = (members.length > 1 ? members : [room.chat_name]).slice(0, 4);
+    if (shown.length > 1)
+      return (
+        <span className={`lk-av group n${shown.length}`} aria-hidden>
+          {shown.map((m, i) => (
+            <span key={i} style={{ background: colorOf(m) }}>
+              {initial(m)}
+            </span>
+          ))}
+        </span>
+      );
+  }
+  return (
+    <span className={`lk-av ${room.chat_type === "group" ? "squircle" : ""}`} style={{ background: colorOf(room.chat_id) }} aria-hidden>
+      {initial(room.chat_name)}
+    </span>
+  );
+}
 
 interface Props {
   health: Health | null;
@@ -197,13 +235,22 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
           <ul className="lk-rooms">
             {shown.map((r) => (
               <li key={r.chat_id}>
-                <span className="lk-name">{r.chat_name}</span>
-                <span className="muted small">{fmtDate(r.last_at)}</span>
-                <button className="btn small" disabled={step === "importing"} onClick={() => void importRoom(r)}>
-                  {busyRoom === r.chat_id ? "불러오는 중…" : "불러오기"}
+                <button
+                  className={`lk-room ${busyRoom === r.chat_id ? "busy" : ""}`}
+                  disabled={step === "importing"}
+                  title={`${r.chat_name} — 눌러서 불러오기`}
+                  onClick={() => void importRoom(r)}
+                >
+                  <Avatar room={r} />
+                  <span className="lk-main">
+                    <span className="lk-name">{r.chat_name}</span>
+                    <span className="lk-sub">{busyRoom === r.chat_id ? "불러오는 중…" : r.chat_type === "group" ? "그룹 채팅" : "1:1 채팅"}</span>
+                  </span>
+                  <span className="lk-time">{kakaoTime(r.last_at)}</span>
                 </button>
               </li>
             ))}
+            {!shown.length && filter.trim() && <li className="muted small lk-empty">"{filter.trim()}"와 맞는 방이 없습니다</li>}
           </ul>
         </div>
       )}
