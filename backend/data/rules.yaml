@@ -187,6 +187,20 @@ rules:
       quote: "미션실패 등으로 피해보상금 명목의 입금을 강제하거나 수수료 납부, 세금 정산 등의 핑계로 입금을 요구하면"
       url: "https://www.korea.kr/multi/visualNewsView.do?newsId=148969916"
 
+  - id: R13
+    level: RED
+    level_origin: "RED (금감원 보이스피싱지킴이 기관사칭 수칙, 2026-12-10 시연 QA로 추가 — 기관명을 빼고 보낸 안전계좌 문자가 NORMAL로 나왔다)"
+    title: "안전계좌·보호계좌로 돈을 옮기라는 요구"
+    when:
+      action_any: [fund_transfer]
+      text_contains_any: ["안전계좌", "안전 계좌", "보호계좌", "보호 계좌", "공증계좌", "국가안전계좌", "안전한 계좌로", "보안계좌"]
+    because: "'안전계좌'는 어떤 기관도 쓰지 않는 말이다. 정부기관·금융회사는 계좌 보호를 이유로 돈을 다른 계좌로 옮기라고 하지 않는다."
+    citation:
+      doc: "금감원_통합대응단_공식문구_R5_R7_A3.md"
+      section: "1. R5 — 기관 사칭 + 송금·이체 요구"
+      quote: "검찰·경찰·금감원 등 정부기관은 절대 전화로 자금 이체 또는 금융정보를 요구하지 않음"
+      url: "https://law.fss.or.kr/fss/vstop/PO-vstop.jsp"
+
   - id: A1
     level: AMBER
     level_origin: "AMBER (기획서)"

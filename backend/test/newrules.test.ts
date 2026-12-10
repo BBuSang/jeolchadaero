@@ -46,3 +46,6 @@ test("긴 대화: 키워드는 요구 문장 앞뒤에서만 본다(단톡방 �
   const ext = ExtractionSchema.parse({ claimed_identity: {}, attendance: {}, channel_signals: {}, payee: {}, requests: [{ action: "fund_transfer", detail: "정산 입금", source_span: "1인당 55,000원 입금 부탁드려요" }] });
   assert.deepEqual(evaluate(ext, text, [], null, "kakao").map((x) => x.id), []);
 });
+test("기관명 없이 '안전계좌로 이체'만 있어도 R13 RED(시연 QA)", () => {
+  assert.ok(ids("고객님 계좌가 대포통장으로 신고되어 지급정지 예정입니다. 안전계좌로 잔액을 이체하셔야 보호됩니다", send("안전계좌로 잔액 이체")).includes("R13"));
+});

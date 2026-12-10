@@ -1,5 +1,5 @@
 // src/rules.ts — 규칙 엔진. 라벨은 여기서만 정한다(모델은 판정하지 않는다 — CLAUDE_2 0장 원칙 5).
-// data/rules.yaml을 읽어 R1~R12·A1~A8·M1~M4를 순서대로 평가하고, U1·U2(링크 검사)는 맨 뒤에 붙인다.
+// data/rules.yaml을 읽어 R1~R13·A1~A8·M1~M4를 순서대로 평가하고, U1·U2(링크 검사)는 맨 뒤에 붙인다.
 import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { load } from "js-yaml";

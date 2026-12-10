@@ -25,7 +25,7 @@
 |---|---|---|
 | **LLM** | **Qwen** (`qwen4-max`, 한도 초과 시 `qwen3.8-max` → `qwen3.7-plus` 대체 · Alibaba Cloud DashScope OpenAI 호환 API) | 1단계 요구 행동 **구조화 추출**(JSON Schema 출력), 4단계 **근거 안에서만 설명** 작성 — `backend/src/qwen.ts` |
 | **검색** | **AutoRAG** (`@autorag/librarian` 2.16 — AutoRAG Lite 색인 + `autorag-mcp` MCP 서버) | 2단계 근거 검색, 업로드 파일 색인 — `backend/src/autorag.ts`, `backend/src/autoragMcp.ts` |
-| 판정 | 규칙 엔진 (`data/rules.yaml`, R1~R12 · A1~A8 · M1~M4 · U1·U2) | 3단계 — LLM이 판정하지 않고 규칙이 판정합니다 — `backend/src/rules.ts` · 추출 보정 `backend/src/guards.ts` |
+| 판정 | 규칙 엔진 (`data/rules.yaml`, R1~R13 · A1~A8 · M1~M4 · U1·U2) | 3단계 — LLM이 판정하지 않고 규칙이 판정합니다 — `backend/src/rules.ts` · 추출 보정 `backend/src/guards.ts` |
 | 카톡 가져오기 | [lazykatok](https://github.com/changeroa/lazykatok) CLI (Apple Silicon Mac 전용, 선택 기능) | 카톡 방을 고르고 기간(1/3/7/30일)을 정해 대화를 바로 가져옵니다 — `backend/src/lazykatok.ts` · `frontend/src/LazykatokPanel.tsx` |
 | 백엔드 | Node.js 24 · TypeScript · Fastify 5 · zod · SSE | `backend/` |
 | 프론트 | React 18 · Vite · TypeScript (라이브러리 추가 없음) | `frontend/` |
