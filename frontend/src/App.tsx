@@ -56,6 +56,9 @@ export default function App() {
   const [healthErr, setHealthErr] = useState(false);
   const [sessionState, setSessionState] = useState<"none" | "preparing" | "ready" | "error">("none");
   const [prepCalls, setPrepCalls] = useState<CallTrace[]>([]);
+  // 설정: API 호출 기록 표시(시연용). 기본은 숨김, 브라우저에 기억
+  const [showCalls, setShowCalls] = useState(() => localStorage.getItem("jd.showCalls") === "1");
+  useEffect(() => localStorage.setItem("jd.showCalls", showCalls ? "1" : "0"), [showCalls]);
   const [rows, setRows] = useState<Message[]>([{ channel: "sms", text: "" }]);
   const [uploads, setUploads] = useState<UploadChip[]>([]);
   const [sent, setSent] = useState<{ messages: Message[]; files: string[] }>({ messages: [], files: [] });
@@ -119,13 +122,6 @@ export default function App() {
 
   const device = useMemo(deviceKind, []);
   const lkEnabled = device === "mac" && health?.lazykatok_available === true && health.platform === "macos-arm64";
-  const lkHint = !health
-    ? "백엔드 연결 안 됨"
-    : device !== "mac"
-      ? "Apple Silicon Mac 전용 기능입니다. 텍스트 붙여넣기나 파일 업로드를 이용해 주세요."
-      : !lkEnabled
-        ? "이 Mac에서는 lazykatok을 쓸 수 없습니다(미설치 또는 권한 없음). 파일 업로드를 이용해 주세요."
-        : null;
 
   const upload = async (files: FileList | null) => {
     if (!files) return;
@@ -156,6 +152,11 @@ export default function App() {
     void start(ensureSession(), messages, fileIds); // 이번에 올린 파일만 attachments로
   };
 
+  const editMessage = () => {
+    reset(); // 분석 중이면 스트림을 끊어 취소
+    setView("input");
+  };
+
   const newAnalysis = () => {
     reset();
     setUploads([]);
@@ -163,104 +164,140 @@ export default function App() {
     setView("input"); // 세션은 유지(연속 시연)
   };
 
-  const modeBadge = !health
-    ? { cls: "off", t: healthErr ? "백엔드 연결 안 됨" : "연결 확인 중" }
-    : health.autorag_mode === "mcp"
-      ? { cls: "on", t: "AutoRAG MCP 연결" }
-      : health.autorag_mode === "cli"
-        ? { cls: "on", t: "AutoRAG CLI 연결" }
-        : { cls: "off", t: "근거 검색 꺼짐" };
+  const autoragOn = health?.autorag_mode === "mcp" || health?.autorag_mode === "cli";
+  const status = !health
+    ? { cls: "off", t: healthErr ? "서버에 연결하지 못했습니다" : "연결 확인 중" }
+    : {
+        cls: autoragOn && health.qwen === "configured" && sessionState !== "error" ? "on" : "warn",
+        t:
+          health.qwen !== "configured"
+            ? "분석 기능 꺼짐"
+            : sessionState === "error"
+              ? "준비 실패 — 새로고침해 주세요"
+              : sessionState === "preparing"
+                ? "준비 중…"
+                : !autoragOn
+                  ? `준비됨 · 근거 검색 꺼짐`
+                  : `준비됨 · 공식 문서 ${health.corpus_docs}건`,
+        detail: [
+          autoragOn ? `AutoRAG ${health.autorag_mode.toUpperCase()}` : "근거 검색 꺼짐",
+          health.qwen === "configured" ? (health.qwen_model ?? "Qwen") : "Qwen 키 없음",
+          sessionState === "preparing" ? "세션 색인 중…" : sessionState === "ready" ? `문서 ${health.corpus_docs}건` : sessionState === "error" ? "세션 오류" : "",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+      };
 
   return (
     <div className="app">
       <header className="top">
-        <div>
-          <h1 onClick={() => state.phase !== "running" && newAnalysis()}>절차대로</h1>
-          <p className="tagline">요구하는 행동을 공식 절차와 내 기록에 비추어 봅니다</p>
-        </div>
+        <h1>
+          <button type="button" className="home-btn" onClick={newAnalysis} aria-label="절차대로 — 처음 화면으로">
+            절차대로
+          </button>
+        </h1>
         <div className="badges">
-          <span className={`mode-badge ${modeBadge.cls}`}>{modeBadge.t}</span>
-          {health && (
-            <span className={`mode-badge ${health.qwen === "configured" ? "on" : "off"}`}>
-              Qwen {health.qwen === "configured" ? (health.qwen_model ?? "") : "키 없음"}
-            </span>
-          )}
-          {health && (
-            <span className="mode-badge small">
-              {sessionState === "preparing" ? "세션 색인 중…" : sessionState === "ready" ? `문서 ${health.corpus_docs}건` : sessionState === "error" ? "세션 오류" : ""}
-            </span>
-          )}
+          <span className={`status ${status.cls}`} title={"detail" in status ? status.detail : undefined}>
+            <i className="status-dot" aria-hidden />
+            {status.t}
+          </span>
           {healthErr && (
             <button className="btn small" onClick={checkHealth}>
               재시도
             </button>
           )}
-          <span className="stack">TypeScript · Fastify · AutoRAG Lite · Qwen</span>
+          <details className="settings">
+            <summary aria-label="설정" title="설정">
+              ⚙
+            </summary>
+            <div className="settings-menu">
+              <label className="setting">
+                <input type="checkbox" checked={showCalls} onChange={(e) => setShowCalls(e.target.checked)} />
+                <span>
+                  API 호출 기록 보기
+                  <small>Qwen·AutoRAG 호출의 요청 모양과 응답 요약을 화면에 표시합니다</small>
+                </span>
+              </label>
+            </div>
+          </details>
         </div>
       </header>
 
       {view === "analysis" ? (
-        <AnalysisView stream={state} messages={sent.messages} attachmentNames={sent.files} prepCalls={prepCalls} onNew={newAnalysis} />
+        <AnalysisView stream={state} messages={sent.messages} attachmentNames={sent.files} prepCalls={prepCalls} showCalls={showCalls} onNew={newAnalysis} onEdit={editMessage} />
       ) : (
         <main className="input-view">
-          <section className="card">
-            <div className="examples">
-              {EXAMPLES.map((ex) => (
-                <button key={ex.label} className="btn ex" onClick={() => setRows([{ channel: ex.channel, text: ex.text }])}>
-                  {ex.label}
-                </button>
+          <section className="hero">
+            <h2>받은 메시지, 절차에 맞나요?</h2>
+            <p>요구하는 행동을 공식 절차와 내 기록에 비추어 봅니다</p>
+          </section>
+
+          {uploads.length > 0 && (
+            <div className="chips upload-chips">
+              {uploads.map((u) => (
+                <span key={u.key} className={`chip file ${u.error ? "bad" : ""}`}>
+                  📎 {u.filename} ·{" "}
+                  {u.error
+                    ? `${u.error} — 본문만으로 분석할 수 있습니다`
+                    : u.file_id
+                      ? `${u.chars?.toLocaleString()}자 · 읽기 완료`
+                      : "올리는 중…"}
+                  <button type="button" className="chip-x" onClick={() => setUploads((us) => us.filter((x) => x.key !== u.key))} aria-label={`${u.filename} 빼기`}>
+                    ✕
+                  </button>
+                </span>
               ))}
             </div>
+          )}
 
+          {/* 컴포저 — 입력창 전체가 파일 드롭 대상 */}
+          <div
+            className={`composer ${drag ? "over" : ""}`}
+            onDragOver={(e) => {
+              e.preventDefault();
+              setDrag(true);
+            }}
+            onDragLeave={() => setDrag(false)}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDrag(false);
+              void upload(e.dataTransfer.files);
+            }}
+          >
             {rows.map((r, i) => (
-              <div key={i} className="row">
-                <div className="chan-select" role="radiogroup" aria-label="채널">
-                  {CHANNELS.map((c) => (
-                    <button
-                      key={c.v}
-                      role="radio"
-                      aria-checked={r.channel === c.v}
-                      className={`chan chan-${c.v} ${r.channel === c.v ? "on" : ""}`}
-                      onClick={() => setRows((rs) => rs.map((x, k) => (k === i ? { ...x, channel: c.v } : x)))}
-                    >
-                      {c.t}
-                    </button>
-                  ))}
+              <div key={i} className="crow">
+                <textarea
+                  value={r.text}
+                  placeholder={i === 0 ? "받은 문자·카톡·메일 내용을 붙여 넣으세요. .txt·.eml 파일은 여기로 끌어다 놓아도 됩니다." : "이어서 받은 메시지"}
+                  rows={i === 0 ? 4 : 3}
+                  aria-label={`메시지 ${i + 1}`}
+                  onChange={(e) => setRows((rs) => rs.map((x, k) => (k === i ? { ...x, text: e.target.value } : x)))}
+                />
+                <div className="crow-bar">
+                  <select
+                    className={`chan-pick chan-${r.channel}`}
+                    value={r.channel}
+                    aria-label={`메시지 ${i + 1} 채널`}
+                    onChange={(e) => setRows((rs) => rs.map((x, k) => (k === i ? { ...x, channel: e.target.value as Channel } : x)))}
+                  >
+                    {CHANNELS.map((c) => (
+                      <option key={c.v} value={c.v}>
+                        {c.t}
+                      </option>
+                    ))}
+                  </select>
                   {rows.length > 1 && (
                     <button className="link-btn" onClick={() => setRows((rs) => rs.filter((_, k) => k !== i))}>
                       삭제
                     </button>
                   )}
                 </div>
-                <textarea
-                  value={r.text}
-                  placeholder="받은 문자·카톡·메일 내용을 붙여 넣으세요"
-                  rows={4}
-                  onChange={(e) => setRows((rs) => rs.map((x, k) => (k === i ? { ...x, text: e.target.value } : x)))}
-                />
               </div>
             ))}
-            {rows.length < 3 && (
-              <button className="link-btn" onClick={() => setRows((rs) => [...rs, { channel: "kakao", text: "" }])}>
-                + 메시지 추가
+            <div className="composer-bar">
+              <button className="tool" onClick={() => fileInput.current?.click()} aria-label="파일 올리기" title=".txt(카카오톡 대화 내보내기) · .eml(메일), 2MB 이하">
+                📎 파일
               </button>
-            )}
-
-            <div
-              className={`drop ${drag ? "over" : ""}`}
-              onClick={() => fileInput.current?.click()}
-              onDragOver={(e) => {
-                e.preventDefault();
-                setDrag(true);
-              }}
-              onDragLeave={() => setDrag(false)}
-              onDrop={(e) => {
-                e.preventDefault();
-                setDrag(false);
-                void upload(e.dataTransfer.files);
-              }}
-            >
-              📎 파일 올리기 — <b>.txt</b>(카카오톡 대화 내보내기) · <b>.eml</b>(메일). 끌어다 놓거나 누르세요.
               <input
                 ref={fileInput}
                 type="file"
@@ -272,45 +309,44 @@ export default function App() {
                   e.target.value = "";
                 }}
               />
-            </div>
-            {uploads.length > 0 && (
-              <div className="chips">
-                {uploads.map((u) => (
-                  <span key={u.key} className={`chip file ${u.error ? "bad" : ""}`}>
-                    {u.filename} ·{" "}
-                    {u.error
-                      ? `${u.error} — 본문만으로 분석할 수 있습니다`
-                      : u.file_id
-                        ? `${u.chars?.toLocaleString()}자 · 색인 완료(${u.refreshMode})`
-                        : "올리는 중…"}
-                  </span>
-                ))}
-              </div>
-            )}
-
-            <div className="lk">
-              <button className="btn" disabled={!lkEnabled} title={lkHint ?? ""}>
-                카톡 방 불러오기 (lazykatok)
-              </button>
-              {lkHint && (
-                <p className="hint" role="note">
-                  {lkHint}
-                </p>
+              {lkEnabled && (
+                <button className="tool" aria-label="카톡 방 불러오기" title="카톡 방 불러오기 (lazykatok)">
+                  카톡 방
+                </button>
               )}
+              {rows.length < 3 && (
+                <button className="tool" onClick={() => setRows((rs) => [...rs, { channel: "kakao", text: "" }])}>
+                  + 메시지 추가
+                </button>
+              )}
+              <button className="btn primary send" disabled={!canAnalyze} onClick={analyze}>
+                분석하기
+              </button>
             </div>
+          </div>
+          {!canAnalyze && <p className="hint send-hint">{!health ? "서버 연결을 기다리는 중입니다." : "메시지를 붙여 넣거나 파일을 올리면 분석할 수 있습니다."}</p>}
 
-            <p className="pii">
-              계좌번호·주민등록번호는 화면에 마스킹되어 표시되며, 서버에 저장하지 않습니다. 업로드한 대화는 이 세션이 끝나면 삭제됩니다.
-            </p>
+          <div className="tryit">
+            <span className="tryit-label">직접 해보기</span>
+            {EXAMPLES.map((ex) => (
+              <button key={ex.label} className="btn ex" onClick={() => {
+                  if (rows.some((r) => r.text.trim()) && !window.confirm("입력한 메시지를 예시로 바꿀까요?")) return;
+                  setRows([{ channel: ex.channel, text: ex.text }]);
+                }}>
+                {ex.label}
+              </button>
+            ))}
+          </div>
 
-            <button className="btn primary big" disabled={!canAnalyze} onClick={analyze}>
-              분석하기
-            </button>
-            <p className="hint">지금 상대와 통화 중이라면, 먼저 끊고 확인하세요.</p>
-          </section>
+          <p className="safety">지금 상대와 통화 중이라면, 먼저 끊고 확인하세요.</p>
+          <p className="pii">계좌번호·주민등록번호는 가려서 보여 주고 저장하지 않습니다. 올린 대화는 이 창을 닫으면 지웁니다.</p>
 
-          <CallPanel calls={prepCalls} title="API 호출 기록 (세션 준비·업로드)" compact />
-          <p className="muted small footnote">예시 문장과 데모 파일은 모두 합성 데이터입니다. 이 서비스는 외부 기관으로 아무것도 자동 전송하지 않습니다.</p>
+          {showCalls && <CallPanel calls={prepCalls} title="API 호출 기록 (세션 준비·업로드)" compact />}
+          <p className="muted small footnote">
+            예시 문장과 데모 파일은 모두 합성 데이터입니다. 이 서비스는 외부 기관으로 아무것도 자동 전송하지 않습니다.
+            <br />
+            TypeScript · Fastify · AutoRAG Lite · Qwen
+          </p>
         </main>
       )}
     </div>
