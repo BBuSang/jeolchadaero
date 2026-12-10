@@ -41,7 +41,8 @@ export default function App() {
   const [sessionState, setSessionState] = useState<"none" | "preparing" | "ready" | "error">("none");
   const [prepCalls, setPrepCalls] = useState<CallTrace[]>([]);
   // 설정: API 호출 기록 표시(시연용). 기본은 숨김, 브라우저에 기억
-  const [showCalls, setShowCalls] = useState(() => localStorage.getItem("jd.showCalls") === "1");
+  // 가산점(Qwen·AutoRAG 호출 화면) 항목이라 처음 열면 켜 둔다. 끄면 그 선택을 기억한다.
+  const [showCalls, setShowCalls] = useState(() => localStorage.getItem("jd.showCalls") !== "0");
   useEffect(() => localStorage.setItem("jd.showCalls", showCalls ? "1" : "0"), [showCalls]);
   const [rows, setRows] = useState<Message[]>([{ channel: "sms", text: "" }]);
   const [uploads, setUploads] = useState<UploadChip[]>([]);
