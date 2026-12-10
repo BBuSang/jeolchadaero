@@ -1,6 +1,7 @@
 // 카톡 방 불러오기 (lazykatok, Apple Silicon Mac 전용)
 // 없으면 한 번 묻고 백엔드가 고정 버전을 받아 설치 → 방 목록 → 방을 고르면 업로드처럼 세션에 넣는다.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { api, ApiError } from "./api.ts";
 import type { Health, LkRoom, UploadChip } from "./types.ts";
 
@@ -136,7 +137,9 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
   };
 
   const start = () => {
-    if (available) void loadRooms();
+    setMsg(null);
+    if (available && rooms.length) setStep("rooms"); // 한 번 불러온 목록은 다시 동기화하지 않고 바로 연다
+    else if (available) void loadRooms();
     else setStep("confirm");
   };
 
@@ -157,7 +160,6 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
         refreshMode: r.refresh?.status === "ok" ? r.refresh.mode.toUpperCase() : "색인 지연",
       });
       setStep("idle");
-      setRooms([]);
       setFilter("");
     } catch (e) {
       fail(e);
@@ -170,114 +172,162 @@ export function LazykatokPanel({ health, isMac, ensureSession, onHealth, onImpor
   const q = filter.trim().toLowerCase();
   const shown = rooms.filter((r) => r.chat_type === kind && (!q || r.chat_name.toLowerCase().includes(q)));
 
+  const open = step !== "idle";
+  const busy = step === "installing" || step === "loading" || step === "importing";
+  const close = () => {
+    if (busy) return; // 설치·동기화·불러오기 중에는 닫지 않는다
+    setStep("idle");
+    setFilter("");
+    setMsg(null);
+  };
+  const closeRef = useRef(close);
+  closeRef.current = close;
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open]);
+
+  const title =
+    step === "confirm" || step === "installing" ? "lazykatok 설치" : step === "permission" ? "권한이 필요합니다" : "카톡 방 불러오기";
+
+  const body = (() => {
+    switch (step) {
+      case "confirm":
+        return (
+          <div className="lk-pad">
+            <p>
+              이 Mac에 lazykatok이 없습니다. <b>lazykatok v{health?.lazykatok_version}</b>을 GitHub 릴리스에서 받아(약 15MB) 체크섬을 확인한 뒤
+              프로젝트 폴더(<code>backend/.tools/bin</code>)에 설치합니다.
+            </p>
+            <div className="lk-actions end">
+              <button className="btn" onClick={close}>
+                취소
+              </button>
+              <button className="btn primary" onClick={() => void install()}>
+                설치하고 계속
+              </button>
+            </div>
+          </div>
+        );
+      case "installing":
+      case "loading":
+        return (
+          <div className="lk-pad lk-center">
+            <span className="lk-spinner" aria-hidden />
+            <p>{step === "installing" ? "lazykatok 설치 중… (처음 한 번만)" : "카톡 대화를 동기화하는 중… 처음에는 시간이 조금 걸립니다."}</p>
+          </div>
+        );
+      case "permission":
+        return (
+          <div className="lk-pad">
+            <p>
+              카카오톡 데이터를 읽을 권한이 없습니다. <b>시스템 설정 → 개인정보 보호 및 보안 → 전체 디스크 접근 권한</b>에서{" "}
+              <b>백엔드를 실행한 터미널 앱</b>을 허용한 뒤, 터미널을 다시 열어 백엔드를 재시작하세요. 카카오톡 Mac 앱이 설치·로그인되어 있어야 합니다.
+            </p>
+            {msg && <p className="muted small">상세: {msg}</p>}
+            <div className="lk-actions end">
+              <button className="btn" onClick={() => void api.lkPermissions().catch(() => {})}>
+                권한 설정 열기
+              </button>
+              <button className="btn primary" onClick={() => void loadRooms()}>
+                다시 시도
+              </button>
+            </div>
+          </div>
+        );
+      default:
+        return (
+          <>
+            <div className="lk-tabs" role="tablist" aria-label="채팅 종류">
+              {(
+                [
+                  ["direct", "1:1 채팅"],
+                  ["group", "그룹 채팅"],
+                ] as const
+              ).map(([k, t]) => (
+                <button key={k} role="tab" aria-selected={kind === k} className={`lk-tab ${kind === k ? "on" : ""}`} onClick={() => setKind(k)}>
+                  {t} <span className="lk-count">{counts[k]}</span>
+                </button>
+              ))}
+            </div>
+            <div className="lk-search">
+              <input className="lk-filter" placeholder="🔍 방 이름 검색" value={filter} autoFocus onChange={(e) => setFilter(e.target.value)} />
+            </div>
+            <ul className="lk-rooms">
+              {shown.map((r) => (
+                <li key={r.chat_id}>
+                  <button
+                    className={`lk-room ${busyRoom === r.chat_id ? "busy" : ""}`}
+                    disabled={step === "importing"}
+                    title={`${r.chat_name} — 눌러서 불러오기`}
+                    onClick={() => void importRoom(r)}
+                  >
+                    <Avatar room={r} />
+                    <span className="lk-main">
+                      <span className="lk-name">{r.chat_name}</span>
+                      {busyRoom === r.chat_id && <span className="lk-sub">불러오는 중…</span>}
+                    </span>
+                    <span className="lk-time">{kakaoTime(r.last_at)}</span>
+                  </button>
+                </li>
+              ))}
+              {!shown.length && (
+                <li className="muted small lk-empty">{q ? `"${filter.trim()}"와 맞는 방이 없습니다` : kind === "group" ? "그룹 채팅방이 없습니다" : "1:1 채팅방이 없습니다"}</li>
+              )}
+            </ul>
+            <div className="lk-foot">
+              <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="불러올 기간">
+                {RANGES.map((r) => (
+                  <option key={r.days} value={r.days}>
+                    {r.t}
+                  </option>
+                ))}
+              </select>
+              <span className="muted small">방을 누르면 이 기간의 대화를 불러옵니다</span>
+            </div>
+          </>
+        );
+    }
+  })();
+
   return (
     <div className="lk">
-      {(step === "idle" || step === "permission") && (
-        <button className="btn" disabled={!enabled} title={hint ?? ""} onClick={start}>
-          카톡 방 불러오기 (lazykatok)
-        </button>
-      )}
+      <button className="btn" disabled={!enabled} title={hint ?? ""} onClick={start}>
+        카톡 방 불러오기 (lazykatok)
+      </button>
       {hint && (
         <p className="hint" role="note">
           {hint}
         </p>
       )}
-
-      {step === "confirm" && (
-        <div className="lk-box">
-          <p>
-            이 Mac에 lazykatok이 없습니다. <b>lazykatok v{health?.lazykatok_version}</b>을 GitHub 릴리스에서 받아(약 15MB) 체크섬을 확인한 뒤
-            프로젝트 폴더(<code>backend/.tools/bin</code>)에 설치합니다.
-          </p>
-          <div className="lk-actions">
-            <button className="btn primary" onClick={() => void install()}>
-              설치하고 계속
-            </button>
-            <button className="btn" onClick={() => setStep("idle")}>
-              취소
-            </button>
-          </div>
-        </div>
-      )}
-
-      {step === "installing" && <p className="hint">lazykatok 설치 중… (처음 한 번만)</p>}
-      {step === "loading" && <p className="hint">카톡 대화를 동기화하는 중… 처음에는 시간이 조금 걸립니다.</p>}
-
-      {step === "permission" && (
-        <div className="lk-box">
-          <p>
-            카카오톡 데이터를 읽을 권한이 없습니다. <b>시스템 설정 → 개인정보 보호 및 보안 → 전체 디스크 접근 권한</b>에서 <b>백엔드를 실행한 터미널 앱</b>을
-            허용한 뒤, 터미널을 다시 열어 백엔드를 재시작하세요. 카카오톡 Mac 앱이 설치·로그인되어 있어야 합니다.
-          </p>
-          {msg && <p className="muted small">상세: {msg}</p>}
-          <div className="lk-actions">
-            <button className="btn" onClick={() => void api.lkPermissions().catch(() => {})}>
-              권한 설정 열기
-            </button>
-            <button className="btn" onClick={() => void loadRooms()}>
-              다시 시도
-            </button>
-          </div>
-        </div>
-      )}
-
-      {(step === "rooms" || step === "importing") && (
-        <div className="lk-box">
-          <div className="lk-tabs" role="tablist" aria-label="채팅 종류">
-            {(
-              [
-                ["direct", "1:1 채팅"],
-                ["group", "그룹 채팅"],
-              ] as const
-            ).map(([k, t]) => (
-              <button key={k} role="tab" aria-selected={kind === k} className={`lk-tab ${kind === k ? "on" : ""}`} onClick={() => setKind(k)}>
-                {t} <span className="lk-count">{counts[k]}</span>
-              </button>
-            ))}
-          </div>
-          <div className="lk-actions">
-            <input className="lk-filter" placeholder="방 이름 검색" value={filter} onChange={(e) => setFilter(e.target.value)} />
-            <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="기간">
-              {RANGES.map((r) => (
-                <option key={r.days} value={r.days}>
-                  {r.t}
-                </option>
-              ))}
-            </select>
-            <button className="link-btn" onClick={() => setStep("idle")}>
-              닫기
-            </button>
-          </div>
-          <ul className="lk-rooms">
-            {shown.map((r) => (
-              <li key={r.chat_id}>
-                <button
-                  className={`lk-room ${busyRoom === r.chat_id ? "busy" : ""}`}
-                  disabled={step === "importing"}
-                  title={`${r.chat_name} — 눌러서 불러오기`}
-                  onClick={() => void importRoom(r)}
-                >
-                  <Avatar room={r} />
-                  <span className="lk-main">
-                    <span className="lk-name">{r.chat_name}</span>
-                    {busyRoom === r.chat_id && <span className="lk-sub">불러오는 중…</span>}
-                  </span>
-                  <span className="lk-time">{kakaoTime(r.last_at)}</span>
-                </button>
-              </li>
-            ))}
-            {!shown.length && (
-              <li className="muted small lk-empty">{q ? `"${filter.trim()}"와 맞는 방이 없습니다` : kind === "group" ? "그룹 채팅방이 없습니다" : "1:1 채팅방이 없습니다"}</li>
-            )}
-          </ul>
-        </div>
-      )}
-
-      {msg && step !== "permission" && (
+      {!open && msg && (
         <p className="hint" role="alert">
           {msg}
         </p>
       )}
+
+      {open &&
+        createPortal(
+          <div className="lk-overlay" onMouseDown={(e) => e.target === e.currentTarget && close()}>
+            <div className="lk-modal" role="dialog" aria-modal="true" aria-label={title}>
+              <header className="lk-head">
+                <h3>{title}</h3>
+                <button className="lk-x" onClick={close} disabled={busy} aria-label="닫기">
+                  ✕
+                </button>
+              </header>
+              {body}
+              {msg && step !== "permission" && (
+                <p className="lk-msg" role="alert">
+                  {msg}
+                </p>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

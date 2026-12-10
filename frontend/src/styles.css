@@ -81,13 +81,9 @@ textarea:focus { outline: 2px solid var(--violet); }
 .drop { margin-top: 12px; border: 1.5px dashed var(--line); border-radius: 10px; padding: 14px; color: var(--muted); cursor: pointer; font-size: 16px; }
 .drop.over { border-color: var(--violet); background: #7c5cff11; }
 .lk { margin-top: 14px; }
-.lk-box { margin-top: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--card2); }
-.lk-box p { margin: 0 0 10px; font-size: 16px; }
 .lk-actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.lk-filter, .lk-box select { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 15px; }
+.lk-filter { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 15px; }
 .lk-filter { flex: 1; min-width: 160px; }
-.lk-rooms { list-style: none; margin: 10px 0 0; padding: 0; max-height: 280px; overflow-y: auto; }
-.lk-rooms { max-height: 360px; }
 .lk-room { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 6px; background: none; border: none; border-radius: 8px; text-align: left; }
 .lk-room:hover:not(:disabled) { background: var(--card); }
 .lk-room.busy { background: #7c5cff22; opacity: 1; }
@@ -96,6 +92,27 @@ textarea:focus { outline: 2px solid var(--violet); }
 .lk-sub { font-size: 13px; color: var(--muted); }
 .lk-time { font-size: 12px; color: var(--muted); align-self: flex-start; margin-top: 3px; white-space: nowrap; }
 .lk-empty { padding: 10px 6px; }
+.lk-overlay { position: fixed; inset: 0; z-index: 50; background: #0009; display: grid; place-items: center; padding: 20px; animation: lk-fade 0.15s ease-out; }
+.lk-modal { width: min(420px, 100%); max-height: min(680px, calc(100vh - 40px)); display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 16px; box-shadow: 0 20px 60px #000a; overflow: hidden; animation: lk-pop 0.18s ease-out; }
+.lk-head { display: flex; align-items: center; justify-content: space-between; padding: 14px 16px 10px; }
+.lk-head h3 { font-size: 18px; }
+.lk-x { background: none; border: none; color: var(--muted); font-size: 18px; padding: 2px 6px; border-radius: 6px; }
+.lk-x:hover:not(:disabled) { background: var(--card2); color: var(--text); }
+.lk-pad { padding: 4px 18px 18px; }
+.lk-pad p { margin: 0 0 14px; font-size: 16px; }
+.lk-center { display: flex; flex-direction: column; align-items: center; text-align: center; padding: 30px 18px 34px; }
+.lk-actions.end { justify-content: flex-end; }
+.lk-modal .lk-tabs { margin: 0 16px 10px; }
+.lk-search { padding: 0 16px 8px; }
+.lk-search .lk-filter { width: 100%; border-radius: 18px; padding: 7px 14px; }
+.lk-rooms { list-style: none; margin: 0; padding: 0 8px; flex: 1; min-height: 120px; overflow-y: auto; }
+.lk-foot { display: flex; align-items: center; gap: 10px; padding: 10px 16px 14px; border-top: 1px solid var(--line); }
+.lk-foot select { background: var(--card2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 10px; font: inherit; font-size: 14px; }
+.lk-msg { margin: 0; padding: 8px 16px 12px; color: var(--amber); font-size: 14px; }
+.lk-spinner { width: 28px; height: 28px; margin-bottom: 14px; border: 3px solid var(--line); border-top-color: var(--violet); border-radius: 50%; animation: lk-spin 0.8s linear infinite; }
+@keyframes lk-spin { to { transform: rotate(360deg); } }
+@keyframes lk-fade { from { opacity: 0; } }
+@keyframes lk-pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
 .lk-tabs { display: flex; gap: 4px; margin-bottom: 10px; padding: 3px; background: var(--card); border-radius: 10px; width: fit-content; }
 .lk-tab { background: none; border: none; border-radius: 8px; padding: 5px 16px; font-size: 15px; color: var(--muted); }
 .lk-tab.on { background: var(--card2); color: var(--text); font-weight: 600; box-shadow: 0 0 0 1px var(--line); }
